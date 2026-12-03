@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { useReveal, useScrolled, cx } from '@/components/ui';
-import { display, mono, sans } from '@/lib/landingFont';
+import ThemeToggle from '@/components/ThemeToggle';
 
 const CARDS = [
   ['Hours and days off', 'Weekly hours, split shifts and a day you need to close. The queue stops when you close.'],
@@ -34,97 +34,84 @@ export default function Landing() {
   }, []);
 
   return (
-    <div className={cx('land', display.variable, sans.variable, mono.variable)}>
+    <div className="land">
       <header className={cx('topbar', scrolled && 'scrolled')}>
         <div className="topbar-in">
           <Link href="/" className="land-mark">Qline</Link>
-          <span className="land-quiet">for shops</span>
           <div className="grow" />
-          <Link href={cta.href} className="btn sm">{ready && user ? 'Open dashboard' : 'Sign in'}</Link>
+          <nav className="anav" aria-label="Site">
+            <ThemeToggle />
+            <span>For shops</span>
+            <Link href={cta.href}>{ready && user ? 'Open dashboard' : 'Sign in'}</Link>
+          </nav>
         </div>
       </header>
 
       <main>
-        <div className="land-wrap">
-          <section className="land-hero">
-            <div className="enter">
-              <p className="land-kicker">For shops</p>
-              <h1>Run your queue.<br />Not your stress.</h1>
-              <p className="lede">A free queue for barbers, salons and cafes. Set your hours once, put a QR code on the wall, and let customers line up on their phones.</p>
-              <div className="land-cta">
-                <Link href={cta.href} className="btn">{cta.label}</Link>
-                <a href="#how" className="land-textlink">See how it works</a>
-              </div>
-            </div>
-            <figure className="land-frame enter">
-              <figcaption className="land-meta"><span>Now serving 12</span><span>Counter view</span></figcaption>
-              <div className="land-shot">
-                <img src="/hero-shop.jpg" alt="Shop counter with a live queue display and a QR code" />
-              </div>
-            </figure>
-          </section>
+        <section className="ahero">
+          <h1 className="enter">Run your queue.<span>Not your stress.</span></h1>
+          <p className="asub enter">A free queue for barbers, salons and cafes. Set your hours once, put a QR code on the wall, and let customers line up on their phones.</p>
+          <p className="alinks enter">
+            <Link href={cta.href}>{cta.label} <span aria-hidden="true">›</span></Link>
+            <a href="#how">See how it works <span aria-hidden="true">›</span></a>
+          </p>
+          <figure className="aboard queue enter">
+            <figcaption>Today</figcaption>
+            <ol>
+              <li><b>Now</b><span>In the chair</span></li>
+              <li><b>Next</b><span>About 15 min</span></li>
+              <li><b>After</b><span>About 30 min</span></li>
+            </ol>
+          </figure>
+        </section>
 
-          <section className="land-section reveal">
-            <div className="land-head">
-              <p className="land-kicker">The line</p>
-              <h2>Set your limits once. Qline keeps the line honest, even on your busiest day.</h2>
-            </div>
-            <div className="land-notes">
-              {CARDS.map(([title, detail], i) => (
-                <article key={title}>
-                  <span className="land-idx">0{i + 1}</span>
-                  <h3>{title}</h3>
-                  <p>{detail}</p>
-                </article>
-              ))}
-            </div>
-          </section>
-        </div>
-
-        <section className="land-band reveal" id="how">
-          <div className="land-wrap">
-            <p className="land-kicker">Set up</p>
-            <h2 className="land-statement">Three steps, then the QR goes on the wall.</h2>
-            <div className="land-steps">
-              {STEPS.map(([title, detail], i) => (
-                <div key={title} className="land-stepcard">
-                  <span className="land-idx">0{i + 1}</span>
-                  <b>{title}</b>
-                  <span className="small">{detail}</span>
-                </div>
-              ))}
-            </div>
+        <section className="asection reveal">
+          <h2>Set your limits once.</h2>
+          <p className="asub">Qline keeps the line honest, even on your busiest day.</p>
+          <div className="acols">
+            {CARDS.map(([title, detail]) => (
+              <article key={title}>
+                <h3>{title}</h3>
+                <p>{detail}</p>
+              </article>
+            ))}
           </div>
         </section>
 
-        <div className="land-wrap">
-          <section className="land-section reveal">
-            <div className="land-head">
-              <p className="land-kicker">Questions</p>
-              <h2>Before you open the queue</h2>
-            </div>
-            <div className="land-faq">
-              {FAQ.map(([q, a], i) => (
-                <details key={q} open={i === 0}><summary>{q}</summary><p>{a}</p></details>
-              ))}
-            </div>
-          </section>
+        <section id="how" className="aband reveal">
+          <h2>Three steps.</h2>
+          <p className="asub">Then the QR goes on the wall.</p>
+          <div className="acols">
+            {STEPS.map(([title, detail], i) => (
+              <article key={title}>
+                <h3>{i + 1}. {title}</h3>
+                <p>{detail}</p>
+              </article>
+            ))}
+          </div>
+        </section>
 
-          <section className="land-close reveal">
-            <div>
-              <h2>Ready to calm the chaos?</h2>
-              <p>Set up your shop in a few minutes.</p>
-            </div>
-            <div className="btns">
-              <Link href={cta.href} className="btn">{cta.label}</Link>
-            </div>
-          </section>
-        </div>
+        <section className="asection reveal">
+          <h2>Questions.</h2>
+          <div className="afaq">
+            {FAQ.map(([q, a], i) => (
+              <details key={q} open={i === 0}><summary>{q}</summary><p>{a}</p></details>
+            ))}
+          </div>
+        </section>
+
+        <section className="aband reveal">
+          <h2>Ready to calm the chaos?</h2>
+          <p className="asub">Set up your shop in a few minutes.</p>
+          <p className="alinks">
+            <Link href={cta.href}>{cta.label} <span aria-hidden="true">›</span></Link>
+          </p>
+        </section>
       </main>
 
-      <footer className="land-foot">
-        <div className="land-wrap">
-          <div className="bottom"><span className="logo">Qline</span><span>{year} Qline</span></div>
+      <footer className="afoot">
+        <div className="afoot-in">
+          <p>Copyright © {year} Qline.</p>
         </div>
       </footer>
     </div>

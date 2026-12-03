@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { Logo, Home, Calendar, Users, Settings } from './icons';
 import { cx, useScrolled } from './ui';
 import { DashboardSkeleton } from './Skeletons';
+import ThemeToggle from './ThemeToggle';
 
 const ShopCtx = createContext(null);
 export const useShop = () => useContext(ShopCtx);
@@ -60,6 +61,7 @@ export default function Shell({ children, wide = true, noShop = false }) {
               ))}
           </nav>
           <span className="grow" />
+          <ThemeToggle />
           {shop && <span className="small muted shop-name">{shop.name}</span>}
         </div>
       </header>

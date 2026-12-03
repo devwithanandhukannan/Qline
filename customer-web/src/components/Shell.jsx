@@ -7,6 +7,7 @@ import { Skeleton, cx, useScrolled } from './ui';
 import { PwaInstallCard } from './Pwa';
 import { useAuth } from '@/lib/auth';
 import { rememberHere } from '@/lib/nav';
+import ThemeToggle from './ThemeToggle';
 
 const tabs = [
   { href: '/explore', label: 'Explore', Icon: Search },
@@ -25,6 +26,7 @@ export function TopBar({ back, title, right }) {
           </Link>
         )}
         <div className="grow center" style={{ fontWeight: 600 }}>{title}</div>
+        <ThemeToggle />
         <div style={{ minWidth: 40, display: 'flex', justifyContent: 'flex-end' }}>{right}</div>
       </div>
     </header>
