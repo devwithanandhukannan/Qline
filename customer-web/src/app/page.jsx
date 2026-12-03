@@ -56,13 +56,16 @@ export default function Landing() {
 
       <main>
         <section className="ahero">
-          <h1 className="enter">Skip the wait.<span>Walk in on time.</span></h1>
-          <p className="asub enter">See your turn live at your local barber, salon or cafe, and join the queue from your phone.</p>
-          <p className="alinks enter">
-            <Link href="/explore">Find a shop <span aria-hidden="true">›</span></Link>
-            <Link href="/explore?scan=1">Scan a QR code <span aria-hidden="true">›</span></Link>
-          </p>
+          <div className="ahero-copy enter">
+            <h1>Skip the wait.<span>Walk in on time.</span></h1>
+            <p className="asub">See your turn live at your local barber, salon or cafe, and join the queue from your phone.</p>
+            <p className="alinks">
+              <Link href="/explore">Find a shop</Link>
+              <Link href="/explore?scan=1">Scan a QR code</Link>
+            </p>
+          </div>
           <figure className="aboard turn enter">
+            <img src="/turn.jpg" alt="" />
             <figcaption>Your turn</figcaption>
             <strong>2</strong>
             <p>people ahead</p>
@@ -126,8 +129,8 @@ export default function Landing() {
           <h2>Ready to skip the wait?</h2>
           <p className="asub">Find a shop near you in a few taps.</p>
           <p className="alinks">
-            <Link href="/explore">Find a shop <span aria-hidden="true">›</span></Link>
-            {orgUrl && <a href={orgUrl}>I run a shop <span aria-hidden="true">›</span></a>}
+            <Link href="/explore">Find a shop</Link>
+            {orgUrl && <a href={orgUrl}>I run a shop</a>}
           </p>
         </section>
       </main>

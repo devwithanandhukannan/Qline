@@ -37,6 +37,7 @@ export const Pause = I(<><rect x="6" y="5" width="4" height="14" rx="1" /><rect 
 export const Play = I(<path d="M7 5v14l12-7Z" />);
 export const Bolt = I(<path d="M13 2 4 14h7l-1 8 9-12h-7Z" />);
 export const Shield = I(<><path d="M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.5 8-9V6Z" /><path d="m9 12 2 2 4-4" /></>);
+export const Lock = I(<><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>);
 export const Star = ({ filled = true, ...p }) => (
   <svg viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true" {...p}>
     <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z" />
