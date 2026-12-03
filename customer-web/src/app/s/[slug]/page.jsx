@@ -454,7 +454,6 @@ export default function ShopPage() {
           </div>
         </div>
       )}
-      {ready && null}
     </>
   );
 }
