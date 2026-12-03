@@ -90,3 +90,19 @@ export const joinQueueDto = z
   .strict();
 
 export const ticketKeyHeader = z.string().min(20).max(200);
+
+export const claimTicketsDto = z
+  .object({
+    tickets: z
+      .array(
+        z
+          .object({
+            id: objectId,
+            key: z.string().min(20).max(200),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();

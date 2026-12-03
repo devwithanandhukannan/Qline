@@ -7,7 +7,7 @@ import { getGoogleIdToken, googleEnabled, preloadGoogle } from '@/lib/firebase';
 
 // Email -> 6 digit code. New people are asked for their name on the same screen as the code.
 export default function OtpLogin({ onDone, title = 'Sign in', subtitle = 'We will email you a 6 digit code. No password needed.' }) {
-  const { setUser } = useAuth();
+  const { signIn } = useAuth();
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -51,7 +51,7 @@ export default function OtpLogin({ onDone, title = 'Sign in', subtitle = 'We wil
     try {
       const idToken = await getGoogleIdToken();
       const r = await api('/auth/google', { method: 'POST', body: { idToken } });
-      setUser(r.user);
+      await signIn(r.user);
       onDone?.(r.user);
     } catch (e2) {
       const c = e2?.code || '';
@@ -73,7 +73,7 @@ export default function OtpLogin({ onDone, title = 'Sign in', subtitle = 'We wil
     try {
       const body = { email, code: c, ...(isNew ? { name: name.trim() } : {}) };
       const r = await api('/auth/otp/verify', { method: 'POST', body });
-      setUser(r.user);
+      await signIn(r.user);
       onDone?.(r.user);
     } catch (e2) {
       if (e2.code === 'name_required') setIsNew(true);

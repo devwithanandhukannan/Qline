@@ -1,10 +1,12 @@
 'use client';
+import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Logo, Search, Ticket, User } from './icons';
 import { Skeleton, cx, useScrolled } from './ui';
 import { PwaInstallCard } from './Pwa';
 import { useAuth } from '@/lib/auth';
+import { rememberHere } from '@/lib/nav';
 
 const tabs = [
   { href: '/explore', label: 'Explore', Icon: Search },
@@ -16,7 +18,7 @@ export function TopBar({ back, title, right }) {
   const scrolled = useScrolled();
   return (
     <header className={cx('topbar', scrolled && 'scrolled')}>
-      <div className="topbar-in">
+      <div className={cx('topbar-in', back && 'fit')}>
         {back ? back : (
           <Link href="/" className="brand" aria-label="Qline home">
             <Logo /> Qline
@@ -46,6 +48,8 @@ export function TabBar() {
 }
 
 export default function Shell({ children, title, right, back, tabs: showTabs = true }) {
+  const path = usePathname();
+  useEffect(() => { rememberHere(); }, [path]);
   return (
     <>
       <TopBar title={title} right={right} back={back} />

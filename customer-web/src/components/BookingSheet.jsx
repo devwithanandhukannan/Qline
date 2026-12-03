@@ -5,6 +5,7 @@ import { Sheet, Button, Input, useToast } from './ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { saveGuestTicket } from '@/lib/tickets';
+import { deviceHeaders } from '@/lib/device';
 import { mins, money, time12 } from '@/lib/format';
 
 // Confirm sheet for joining the live queue. Signed-in customers use their account.
@@ -38,7 +39,7 @@ export default function BookingSheet({ open, onClose, shop, serviceIds }) {
     try {
       const r = user
         ? await api('/bookings', { method: 'POST', body: { slug: shop.slug, type: 'queue', serviceIds } })
-        : await api('/tickets/join', { method: 'POST', body: { slug: shop.slug, serviceIds, name: name.trim(), phone: phone.trim() } });
+        : await api('/tickets/join', { method: 'POST', headers: deviceHeaders(), body: { slug: shop.slug, serviceIds, name: name.trim(), phone: phone.trim() } });
       if (!user) saveGuestTicket(r.booking.id, r.ticketKey);
       toast.show('You are in the queue');
       onClose();
@@ -85,8 +86,11 @@ export default function BookingSheet({ open, onClose, shop, serviceIds }) {
           <div className="stack-sm">
             <Input label="Your name" value={name} onChange={(e) => { setName(e.target.value); setError(''); }} maxLength={80} autoComplete="name" placeholder="Name on the ticket" />
             <Input label="Phone (optional)" value={phone} onChange={(e) => { setPhone(e.target.value); setError(''); }} maxLength={20} inputMode="tel" autoComplete="tel" hint="So the shop can call if they are running late. The same number cannot hold two spots." />
+            <p className="small muted">This device can join this shop 3 times today.</p>
           </div>
         )}
+
+        {ready && user && !closed && <p className="small muted center">You can join this shop 3 times today.</p>}
 
         {error && <p className="err-text center" role="alert">{error}</p>}
 

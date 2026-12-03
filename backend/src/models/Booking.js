@@ -8,6 +8,8 @@ const bookingSchema = new mongoose.Schema(
     guestPhone: { type: String, maxlength: 20, default: '' },
     // Lets a person open their ticket without an account. Stored only as a hash.
     guestAccessHash: { type: String, default: '' },
+    // Browser id for a guest, so one device cannot take more than 3 places in a day.
+    deviceId: { type: String, maxlength: 36, default: '' },
     cancelReason: { type: String, maxlength: 200, default: '' },
     date: { type: String, required: true },
     type: { type: String, enum: ['queue', 'slot'], required: true },
@@ -56,6 +58,7 @@ const bookingSchema = new mongoose.Schema(
 
 bookingSchema.index({ shop: 1, date: 1, status: 1 });
 bookingSchema.index({ customer: 1, createdAt: -1 });
+bookingSchema.index({ deviceId: 1, shop: 1, date: 1 });
 bookingSchema.index({ date: 1, status: 1 });
 bookingSchema.index({ createdAt: -1 });
 // A token number is unique per shop and day

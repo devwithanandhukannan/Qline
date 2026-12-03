@@ -9,6 +9,7 @@ import { Button, Empty, Skeleton, Stars, cx } from '@/components/ui';
 import { ShopDetailSkeleton } from '@/components/Skeletons';
 import { ChevronLeft, Check, Phone, Pin, Share, ExternalLink } from '@/components/icons';
 import { api } from '@/lib/api';
+import { leaveTarget, rememberHere } from '@/lib/nav';
 import { ago, mins, money, time12 } from '@/lib/format';
 
 export default function ShopPage() {
@@ -48,6 +49,8 @@ export default function ShopPage() {
     return () => clearInterval(t);
   }, [slug, load]);
 
+  useEffect(() => { rememberHere(); }, [slug]);
+
   useEffect(() => {
     if (shop && picked.length === 0 && shop.services.length === 1) setPicked([shop.services[0].id]);
   }, [shop, picked.length]);
@@ -67,7 +70,11 @@ export default function ShopPage() {
   }
 
   const back = (
-    <button className="btn icon ghost" onClick={() => (window.history.length > 1 ? router.back() : router.push('/explore'))} aria-label="Back">
+    <button
+      className="btn icon ghost"
+      onClick={() => router.replace(leaveTarget(window.location.pathname, '/explore'))}
+      aria-label="Back"
+    >
       <ChevronLeft />
     </button>
   );

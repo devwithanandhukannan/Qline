@@ -28,7 +28,7 @@ export function createApp() {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'X-Qline-App', 'X-Ticket-Key'],
+      allowedHeaders: ['Content-Type', 'X-Qline-App', 'X-Ticket-Key', 'X-Device-Id'],
       maxAge: 600,
     })
   );

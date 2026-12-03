@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { env } from '../config/env.js';
-import { validate } from '../middleware/core.js';
+import { validate, cookieOpts } from '../middleware/core.js';
 import { idParam } from '../validators/common.js';
 import { joinQueueDto, pushSubscriptionDto, pushDeleteDto, ticketKeyHeader } from '../validators/booking.js';
 import { Shop } from '../models/Shop.js';
@@ -16,9 +16,20 @@ import { presentTicket } from '../services/ticketView.js';
 import { stepBackInLine } from '../services/stepBack.js';
 import { notifyQueueTurnUpdates } from '../services/webPush.js';
 import { withDistributedLock } from '../utils/lock.js';
+import { ticketKeyMatches } from '../services/guestKey.js';
+import { COUNTED_STATUSES, dailyLimitMessage, overDailyLimit, resolveDeviceId } from '../services/dailyLimit.js';
 
 const r = Router();
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const DEVICE_COOKIE = 'qline_device';
+const DEVICE_COOKIE_MS = 400 * 24 * 60 * 60 * 1000;
+
+function deviceIdFor(req, res) {
+  const existing = resolveDeviceId({ cookie: req.cookies?.[DEVICE_COOKIE], header: req.get('x-device-id') });
+  const id = existing || crypto.randomUUID();
+  if (req.cookies?.[DEVICE_COOKIE] !== id) res.cookie(DEVICE_COOKIE, id, cookieOpts(DEVICE_COOKIE_MS));
+  return id;
+}
 
 const joinLimit = rateLimit({
   windowMs: 10 * 60_000,
@@ -45,9 +56,7 @@ async function loadGuest(req) {
   const key = readKey(req);
   const b = await Booking.findById(req.valid.params.id);
   if (!b || !b.guestAccessHash) throw notFound('Booking not found');
-  const got = Buffer.from(sha256(key));
-  const expected = Buffer.from(b.guestAccessHash);
-  if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) throw notFound('Booking not found');
+  if (!ticketKeyMatches(b.guestAccessHash, key)) throw notFound('Booking not found');
   return b;
 }
 
@@ -67,8 +76,12 @@ r.post('/join', joinLimit, validate({ body: joinQueueDto }), async (req, res) =>
   const durationMin = chosen.reduce((a, s) => a + s.durationMin, 0);
   const now = nowInZone(shop.timezone);
   const mine = phoneKey(phone);
+  const deviceId = deviceIdFor(req, res);
 
-  const booking = await withDistributedLock(`shop:${shop._id}:${now.date}`, async () => {
+  const booking = await withDistributedLock([`shop:${shop._id}:${now.date}`, `device:${deviceId}:${shop._id}:${now.date}`], async () => {
+    const usedToday = await Booking.countDocuments({ deviceId, shop: shop._id, date: now.date, status: { $in: COUNTED_STATUSES } });
+    if (overDailyLimit(usedToday)) throw conflict(dailyLimitMessage.device, 'daily_limit');
+
     const dayBookings = await Booking.find({ shop: shop._id, date: now.date, status: { $in: ['waiting', 'serving', 'done'] } })
       .select('type status durationMin startedAt token customer guestPhone')
       .lean();
@@ -102,6 +115,7 @@ r.post('/join', joinLimit, validate({ body: joinQueueDto }), async (req, res) =>
       guestName: name,
       guestPhone: phone,
       guestAccessHash: sha256(key),
+      deviceId,
       services: chosen.map((s) => ({ serviceId: s._id, name: s.name, durationMin: s.durationMin, price: s.price })),
       durationMin,
     });

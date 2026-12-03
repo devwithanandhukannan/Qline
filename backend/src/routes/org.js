@@ -85,7 +85,7 @@ const presentRow = (b, user) => ({
   status: b.status,
   slotTime: b.slotStart != null ? minToHHMM(b.slotStart) : null,
   name: b.forName ? `${b.forName} (${user ? user.name : b.guestName || 'Guest'})` : user ? user.name : b.guestName || 'Walk-in',
-  phone: user ? user.phone || '' : b.guestPhone || '',
+  phone: (user && user.phone) || b.guestPhone || '',
   isWalkin: !b.customer,
   services: (b.services || []).map((s) => s.name),
   durationMin: b.durationMin,

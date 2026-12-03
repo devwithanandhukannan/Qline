@@ -10,6 +10,7 @@ import TicketPass from '@/components/TicketPass';
 import ConfettiBlaster from '@/components/ConfettiBlaster';
 import { api } from '@/lib/api';
 import { guestKey, ticketHeaders } from '@/lib/tickets';
+import { leaveTarget } from '@/lib/nav';
 import { dayLabel, mins, time12 } from '@/lib/format';
 
 function urlBase64ToUint8Array(base64) {
@@ -34,9 +35,8 @@ const isIosBrowser = () =>
   !window.navigator.standalone &&
   !window.matchMedia?.('(display-mode: standalone)')?.matches;
 
-function Ticket() {
+function Ticket({ onShop }) {
   const { id } = useParams();
-  const router = useRouter();
   const guest = !!guestKey(id);
   const headers = guest ? ticketHeaders(id) : undefined;
   const base = guest ? `/tickets/${id}` : `/bookings/${id}`;
@@ -70,6 +70,10 @@ function Ticket() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (b?.shop?.slug) onShop?.(b.shop.slug);
+  }, [b?.shop?.slug, onShop]);
 
   const load = useCallback(async () => {
     try {
@@ -264,12 +268,9 @@ function Ticket() {
     <div className="stack-lg">
       {showConfetti && <ConfettiBlaster onComplete={() => setShowConfetti(false)} />}
       <div className="stack enter">
-        <div className="row" style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
-          <button className="btn icon ghost" onClick={() => router.push(guest ? (b.shop?.slug ? `/s/${b.shop.slug}` : '/explore') : '/bookings')} aria-label="Back"><ChevronLeft /></button>
-          <div className="grow">
-            <h2>{b.shop.name}</h2>
-            <p className="small muted">{[b.shop.area, b.shop.city].filter(Boolean).join(', ')}</p>
-          </div>
+        <div style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
+          <h2>{b.shop.name}</h2>
+          <p className="small muted">{[b.shop.area, b.shop.city].filter(Boolean).join(', ')}</p>
         </div>
 
         {/* The New Physical / Tactile Ticket Pass */}
@@ -360,12 +361,34 @@ function Ticket() {
 
 export default function TicketPage() {
   const { id } = useParams();
+  const router = useRouter();
   const [guest, setGuest] = useState(null);
+  const [slug, setSlug] = useState('');
   useEffect(() => { setGuest(!!guestKey(id)); }, [id]);
+
+  function goBack() {
+    const isGuest = !!guestKey(id);
+    const fallback = isGuest ? (slug ? `/s/${slug}` : '/explore') : '/bookings';
+    // Replace, so this ticket is not left underneath the shop. A push made
+    // the shop's Back button return here, and the two pages looped.
+    router.replace(leaveTarget(window.location.pathname, fallback));
+  }
+
+  const back = (
+    <button
+      className="btn icon ghost"
+      onClick={goBack}
+      aria-label="Back"
+      style={{ marginLeft: 'max(0px, calc((min(100vw, 600px) - 480px) / 2))' }} // sit on the 440px ticket, not the page edge
+    >
+      <ChevronLeft />
+    </button>
+  );
+
   return (
-    <Shell>
-      {guest === null ? <TicketPassSkeleton /> : guest ? <Ticket /> : (
-        <LoginGate reason="Sign in to see your booking" fallback={<TicketPassSkeleton />}><Ticket /></LoginGate>
+    <Shell back={back}>
+      {guest === null ? <TicketPassSkeleton /> : guest ? <Ticket onShop={setSlug} /> : (
+        <LoginGate reason="Sign in to see your booking" fallback={<TicketPassSkeleton />}><Ticket onShop={setSlug} /></LoginGate>
       )}
     </Shell>
   );

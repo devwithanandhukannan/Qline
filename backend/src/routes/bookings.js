@@ -3,7 +3,7 @@ import { SlotHold } from '../models/SlotHold.js';
 import { holdSlotDto } from '../validators/booking.js';
 import { validate, requireAuth } from '../middleware/core.js';
 import { idParam } from '../validators/common.js';
-import { createBookingDto, reviewDto, mineQuery, pushSubscriptionDto, pushDeleteDto } from '../validators/booking.js';
+import { createBookingDto, reviewDto, mineQuery, pushSubscriptionDto, pushDeleteDto, claimTicketsDto } from '../validators/booking.js';
 import { Shop } from '../models/Shop.js';
 import { Booking } from '../models/Booking.js';
 import { Counter } from '../models/Counter.js';
@@ -16,6 +16,8 @@ import { presentTicket, attachLive } from '../services/ticketView.js';
 import { stepBackInLine } from '../services/stepBack.js';
 import { notifyQueueTurnUpdates } from '../services/webPush.js';
 import { withDistributedLock, withMemoryLock } from '../utils/lock.js';
+import { COUNTED_STATUSES, dailyLimitMessage, overDailyLimit } from '../services/dailyLimit.js';
+import { ticketKeyMatches } from '../services/guestKey.js';
 
 const r = Router();
 r.use((req, res, next) => requireAuth('customer')(req, res, next));
@@ -75,6 +77,8 @@ r.post('/', validate({ body: createBookingDto }), async (req, res) => {
     if (type === 'slot' && mine.some((m) => String(m.shop) === String(shop._id) && m.date === date && m.slotStart === slotStart && sameRecipient(m))) {
       throw conflict(cleanFor ? `You already booked this slot for ${cleanFor}.` : 'You already booked this slot.', 'already_booked');
     }
+    const usedToday = await Booking.countDocuments({ customer: req.user._id, shop: shop._id, date, status: { $in: COUNTED_STATUSES } });
+    if (overDailyLimit(usedToday)) throw conflict(dailyLimitMessage.shop, 'daily_limit');
 
     const dayBookings = await Booking.find({ shop: shop._id, date, status: { $in: ['waiting', 'serving', 'done'] } })
       .select('type status durationMin startedAt token slotStart')
@@ -103,6 +107,22 @@ r.post('/', validate({ body: createBookingDto }), async (req, res) => {
     notifyQueueTurnUpdates(shop, date).catch(() => {});
   }
   res.status(201).json({ booking: presentBooking(booking) });
+});
+
+// Link guest tickets saved on this browser to the signed-in account. The ticket secret must match.
+r.post('/claim', validate({ body: claimTicketsDto }), async (req, res) => {
+  const claimed = [];
+  for (const t of req.valid.body.tickets) {
+    const b = await Booking.findById(t.id);
+    if (!b || !ticketKeyMatches(b.guestAccessHash, t.key)) continue;
+    if (b.customer && String(b.customer) !== String(req.user._id)) continue;
+    if (!b.customer) {
+      b.customer = req.user._id;
+      await b.save();
+    }
+    claimed.push(String(b._id));
+  }
+  res.json({ claimed });
 });
 
 r.get('/mine', validate({ query: mineQuery }), async (req, res) => {

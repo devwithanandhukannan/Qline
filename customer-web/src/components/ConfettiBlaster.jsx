@@ -44,7 +44,9 @@ function createParticle(x, y, angle, speed, isLate = false) {
 
 export default function ConfettiBlaster({ onComplete }) {
   const canvasRef = useRef(null);
+  const onCompleteRef = useRef(onComplete);
   const [active, setActive] = useState(true);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -159,7 +161,7 @@ export default function ConfettiBlaster({ onComplete }) {
       } else {
         ctx.clearRect(0, 0, width, height);
         setActive(false);
-        if (onComplete) onComplete();
+        onCompleteRef.current?.();
       }
     }
 
@@ -170,7 +172,9 @@ export default function ConfettiBlaster({ onComplete }) {
       cancelAnimationFrame(animationId);
       window.removeEventListener('resize', resize);
     };
-  }, [onComplete]);
+    // Run once. The ticket page re-renders while the queue updates, and a new
+    // onComplete each time was restarting this blast so it never finished.
+  }, []);
 
   if (!active) return null;
 
