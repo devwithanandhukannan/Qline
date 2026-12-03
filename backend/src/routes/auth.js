@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { validate, requireAuth, cookieNames, cookieOpts } from '../middleware/core.js';
 import { requestOtpDto, verifyOtpDto, updateMeDto, googleDto, passwordLoginDto } from '../validators/auth.js';
 import { requestOtp, verifyOtp, googleSignIn, loginWithPassword, signAccess, issueRefresh, rotateRefresh, revokeRefresh } from '../services/auth.js';
+import { deleteAccount } from '../services/accountDelete.js';
 import { User } from '../models/User.js';
 import { unauthorized } from '../utils/errors.js';
 
@@ -24,7 +25,7 @@ const publicUser = (u) => ({ id: String(u._id), name: u.name, email: u.email, ph
 
 function setSession(res, app, user, refresh) {
   const n = cookieNames(app);
-  res.cookie(n.access, signAccess(user), cookieOpts(env.ACCESS_TOKEN_TTL_MIN * 60_000));
+  res.cookie(n.access, signAccess(user, app), cookieOpts(env.ACCESS_TOKEN_TTL_MIN * 60_000));
   res.cookie(n.refresh, refresh, cookieOpts(env.REFRESH_TOKEN_TTL_DAYS * 86_400_000, '/api/auth'));
 }
 
@@ -83,6 +84,14 @@ r.get('/me', auth, (req, res) => {
 r.patch('/me', auth, validate({ body: updateMeDto }), async (req, res) => {
   const user = await User.findByIdAndUpdate(req.user._id, { $set: req.valid.body }, { returnDocument: 'after' }).lean();
   res.json({ user: publicUser(user) });
+});
+
+r.delete('/me', auth, async (req, res) => {
+  await deleteAccount(req.user._id);
+  const n = cookieNames(req.qapp);
+  res.clearCookie(n.access, cookieOpts(0));
+  res.clearCookie(n.refresh, cookieOpts(0, '/api/auth'));
+  res.json({ ok: true });
 });
 
 export default r;

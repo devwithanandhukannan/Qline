@@ -42,6 +42,24 @@ function Profile() {
     router.replace('/explore');
   }
 
+  async function removeAccount() {
+    const ok = await confirm({
+      title: 'Delete your account?',
+      message: 'Your reviews are removed and your name is taken off past visits. This cannot be undone.',
+      confirmText: 'Delete account',
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await api('/auth/me', { method: 'DELETE' });
+      setUser(null);
+      toast.show('Account deleted');
+      router.replace('/');
+    } catch (e) {
+      toast.error(e.message);
+    }
+  }
+
   return (
     <div className="stack-lg">
       <h1 className="enter">Account</h1>
@@ -55,6 +73,7 @@ function Profile() {
       <div className="list enter">
         {process.env.NEXT_PUBLIC_ORG_URL && <a className="item" href={process.env.NEXT_PUBLIC_ORG_URL} rel="noopener">I own a shop</a>}
         <button className="item" style={{ color: 'var(--bad)' }} onClick={out}>Sign out</button>
+        <button className="item" style={{ color: 'var(--bad)' }} onClick={removeAccount}>Delete account</button>
       </div>
     </div>
   );

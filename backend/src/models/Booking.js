@@ -6,6 +6,9 @@ const bookingSchema = new mongoose.Schema(
     customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     guestName: { type: String, maxlength: 80, default: '' },
     guestPhone: { type: String, maxlength: 20, default: '' },
+    // Lets a person open their ticket without an account. Stored only as a hash.
+    guestAccessHash: { type: String, default: '' },
+    cancelReason: { type: String, maxlength: 200, default: '' },
     date: { type: String, required: true },
     type: { type: String, enum: ['queue', 'slot'], required: true },
     token: { type: Number, required: true },

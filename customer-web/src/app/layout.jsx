@@ -3,7 +3,7 @@ import Providers from '@/components/Providers';
 
 export const metadata = {
   title: { default: 'Qline: skip the wait', template: '%s · Qline' },
-  description: 'Join the queue or book a slot at your local barber, salon or cafe. See your turn live.',
+  description: 'Join the live queue at your local barber, salon or cafe. See your turn from your phone.',
   manifest: '/manifest.webmanifest',
   applicationName: 'Qline',
   appleWebApp: { capable: true, title: 'Qline', statusBarStyle: 'black-translucent' },

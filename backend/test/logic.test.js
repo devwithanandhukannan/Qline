@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveDay, capacityOn, buildSlots, openStatus } from '../src/services/schedule.js';
-import { queueDecision, estimateQueue } from '../src/services/queue.js';
+import { queueDecision, estimateQueue, positionOf } from '../src/services/queue.js';
 import { addDays, weekdayOf, isValidDateStr } from '../src/utils/time.js';
 
 const weekly = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -77,6 +77,31 @@ test('queue ETA divides work across barbers', () => {
   const two = shop({ staff: [{ name: 'A', active: true, offDays: [], offDates: [] }, { name: 'B', active: true, offDays: [], offDates: [] }] });
   assert.equal(estimateQueue(two, q, now).waitMin, 20);
   assert.equal(estimateQueue(shop({ settings: { ...shop().settings, delayMin: 10 } }), q, now).waitMin, 50);
+});
+
+test('queue wait counts the person in the chair and a leftover slot', () => {
+  const now = { date: MON, minutes: 10 * 60 };
+  const started = new Date(Date.now() - 10 * 60 * 1000);
+  const line = [
+    { _id: 'chair', type: 'slot', status: 'serving', durationMin: 30, startedAt: started, token: 1 },
+    { _id: 'slot', type: 'slot', status: 'waiting', durationMin: 30, token: 2 },
+    { _id: 'q', type: 'queue', status: 'waiting', durationMin: 20, token: 3, queueOrder: 300 },
+  ];
+  const est = estimateQueue(shop(), line, now);
+  assert.equal(est.ahead, 3);
+  assert.equal(est.waitMin, 70);
+  const pos = positionOf(line[2], { settings: shop().settings, _cap: 1 }, line);
+  assert.equal(pos.ahead, 2);
+  assert.equal(pos.etaMin, 50);
+  const chairs = shop({ settings: { ...shop().settings, chairs: 2 }, staff: [{ name: 'A', active: true, offDays: [1], offDates: [] }] });
+  assert.equal(capacityOn(chairs, MON), 2);
+});
+
+test('lunch break tells the customer when the shop opens again', () => {
+  const lunch = queueDecision(shop(), [], 20, { date: MON, minutes: 13 * 60 + 30 });
+  assert.equal(lunch.ok, false);
+  assert.match(lunch.reason, /14:00/);
+  assert.equal(lunch.reason.includes('slot'), false);
 });
 
 test('queue auto-cutoff, max length, closed and paused', () => {

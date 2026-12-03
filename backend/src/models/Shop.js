@@ -66,7 +66,9 @@ const shopSchema = new mongoose.Schema(
     overrides: { type: [overrideSchema], default: [] },
     settings: {
       acceptQueue: { type: Boolean, default: true },
-      acceptSlots: { type: Boolean, default: true },
+      acceptSlots: { type: Boolean, default: false },
+      chairs: { type: Number, min: 1, max: 20 },
+      counterPinHash: { type: String, default: '' },
       queuePaused: { type: Boolean, default: false },
       slotIntervalMin: { type: Number, default: 30, min: 10, max: 240 },
       maxQueue: { type: Number, default: 15, min: 1, max: 200 },

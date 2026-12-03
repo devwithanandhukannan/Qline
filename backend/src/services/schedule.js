@@ -21,6 +21,8 @@ export function resolveDay(shop, dateStr) {
 
 // How many chairs/barbers are working on a date. No staff configured = 1.
 export function capacityOn(shop, dateStr) {
+  const chairs = shop.settings?.chairs;
+  if (Number.isInteger(chairs) && chairs >= 1) return chairs;
   const staff = shop.staff || [];
   if (staff.length === 0) return 1;
   const dow = weekdayOf(dateStr);

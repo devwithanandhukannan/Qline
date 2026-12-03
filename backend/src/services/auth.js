@@ -18,14 +18,24 @@ const safeEq = (a, b) => {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
-const wrongAppMessage = (existingRole) =>
-  existingRole === 'owner'
-    ? 'This email is registered as a shop owner. Please use the shop app.'
-    : existingRole === 'admin'
-    ? 'This email is registered as an administrator. Please use the admin portal.'
-    : 'This email is registered as a customer. Please use the customer app.';
+export function hasRole(user, role) {
+  const roles = user.roles?.length ? user.roles : [user.role];
+  return roles.includes(role);
+}
 
-function assertAdminAllowed(email, role) {
+// One email can join a queue and run a shop. Admin stays a separate account.
+function grantAppRole(user, role) {
+  if (role === 'admin' || user.role === 'admin') {
+    throw forbidden('This email is registered as an administrator. Please use the admin portal.', 'wrong_app');
+  }
+  const roles = new Set(user.roles?.length ? user.roles : [user.role]);
+  roles.add(role);
+  user.roles = [...roles];
+  if (role === 'owner') user.role = 'owner';
+  return user;
+}
+
+function assertAdminAllowed(_email, role) {
   if (role === 'admin') {
     throw forbidden('Admin portal uses email and password sign-in.', 'password_only');
   }
@@ -33,9 +43,9 @@ function assertAdminAllowed(email, role) {
 
 export async function requestOtp({ email, role }) {
   assertAdminAllowed(email, role);
-  const existing = await User.findOne({ email }).select('role').lean();
-  if (existing && existing.role !== role) {
-    throw conflict(wrongAppMessage(existing.role), 'wrong_app');
+  const existing = await User.findOne({ email }).select('role roles').lean();
+  if (existing && (existing.role === 'admin' || role === 'admin') && existing.role !== role) {
+    throw conflict('This email is registered as an administrator. Please use the admin portal.', 'wrong_app');
   }
 
   // Per-email throttle: max 3 codes in 10 minutes, at least 30s apart
@@ -76,14 +86,18 @@ export async function verifyOtp({ email, code, role, name }) {
   if (!safeEq(otp.codeHash, otpHash(email, code))) throw badRequest('That code is not correct.', 'otp_invalid');
 
   let user = await User.findOne({ email });
-  if (user && user.role !== role) throw conflict('This email belongs to a different app.', 'wrong_app');
+  if (user && (user.role === 'admin' || role === 'admin') && user.role !== role) {
+    throw conflict('This email belongs to the admin portal.', 'wrong_app');
+  }
   // A correct code with no name yet keeps the code valid, so the person only has to add their name
   if (!user && !name) throw badRequest('Please tell us your name to create your account.', 'name_required');
   await Otp.deleteMany({ email });
   let created = false;
   if (!user) {
-    user = await User.create({ email, name, role });
+    user = await User.create({ email, name, role, roles: [role] });
     created = true;
+  } else {
+    grantAppRole(user, role);
   }
   if (created) sendWelcome(user);
   user.lastLoginAt = new Date();
@@ -91,8 +105,8 @@ export async function verifyOtp({ email, code, role, name }) {
   return user;
 }
 
-export function signAccess(user) {
-  return jwt.sign({ role: user.role }, env.JWT_ACCESS_SECRET, {
+export function signAccess(user, appRole = user.role) {
+  return jwt.sign({ role: appRole }, env.JWT_ACCESS_SECRET, {
     subject: String(user._id),
     expiresIn: `${env.ACCESS_TOKEN_TTL_MIN}m`,
     algorithm: 'HS256',
@@ -128,7 +142,7 @@ export async function rotateRefresh(token, role, userAgent) {
     throw unauthorized('Session expired');
   }
   const user = await User.findById(rec.user);
-  if (!user || user.role !== role) throw unauthorized('Session expired');
+  if (!user || !hasRole(user, role)) throw unauthorized('Session expired');
   if (role === 'admin' && env.adminEmails.length > 0 && !env.adminEmails.includes(user.email.toLowerCase())) throw unauthorized('Session expired');
   rec.usedAt = new Date();
   await rec.save();
@@ -153,13 +167,15 @@ export async function googleSignIn({ idToken, role }) {
   const g = await verifyFirebaseIdToken(idToken);
   assertAdminAllowed(g.email, role);
   let user = await User.findOne({ email: g.email });
-  if (user && user.role !== role) {
-    throw conflict(wrongAppMessage(user.role), 'wrong_app');
+  if (user && (user.role === 'admin' || role === 'admin') && user.role !== role) {
+    throw conflict('This email is registered as an administrator. Please use the admin portal.', 'wrong_app');
   }
   let created = false;
   if (!user) {
-    user = await User.create({ email: g.email, name: (g.name || g.email.split('@')[0]).slice(0, 80), role });
+    user = await User.create({ email: g.email, name: (g.name || g.email.split('@')[0]).slice(0, 80), role, roles: [role] });
     created = true;
+  } else {
+    grantAppRole(user, role);
   }
   if (created) sendWelcome(user);
   user.lastLoginAt = new Date();

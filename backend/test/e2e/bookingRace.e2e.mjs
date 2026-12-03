@@ -21,7 +21,6 @@ process.env.MONGODB_URI = u.toString();
 const { default: mongoose } = await import('mongoose');
 const { createApp } = await import('../../src/app.js');
 const { Shop } = await import('../../src/models/Shop.js');
-const { SlotHold } = await import('../../src/models/SlotHold.js');
 
 await mongoose.connect(process.env.MONGODB_URI);
 await mongoose.connection.dropDatabase();
@@ -120,69 +119,44 @@ const d3 = dayIn(3);
 const d4 = dayIn(4);
 const d5 = dayIn(5);
 
-await testCase('1. 10 customers race for single 1-chair slot -> 1 wins, 9 get slot_taken, token #1 only', async () => {
+await testCase('1. Slot races are refused because the shop is queue-only', async () => {
   const rs = await Promise.all(customers.map((c) => c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d1, slotStart: 600 })));
-  const wins = rs.filter((r) => r.status === 201);
-  const fails = rs.filter((r) => r.status === 409 && r.json?.error === 'slot_taken');
-  assert.equal(wins.length, 1);
-  assert.equal(fails.length, 9);
-  assert.equal(wins[0].json.booking.token, 1, 'token must not waste sequence numbers on failed racers');
+  assert.equal(rs.filter((r) => r.status === 409 && r.json?.error === 'slots_unavailable').length, 10);
 });
 
-await testCase('2. 6 customers race for 2-chair slot -> 2 win sequentially (#2, #3), 4 get slot_taken', async () => {
-  await owner.put('/org/shop/staff', { staff: [{ name: 'A', offDays: [], offDates: [] }, { name: 'B', offDays: [], offDates: [] }] });
+await testCase('2. A second slot time is refused the same way', async () => {
   const rs = await Promise.all(customers.slice(1, 7).map((c) => c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d1, slotStart: 720 })));
-  const wins = rs.filter((r) => r.status === 201);
-  const fails = rs.filter((r) => r.status === 409 && r.json?.error === 'slot_taken');
-  assert.equal(wins.length, 2);
-  assert.equal(fails.length, 4);
-  assert.deepEqual(wins.map((w) => w.json.booking.token).sort((a, b) => a - b), [2, 3]);
+  assert.equal(rs.filter((r) => r.status === 409 && r.json?.error === 'slots_unavailable').length, 6);
 });
 
-await testCase('3. Phantom loser interval race (4 rounds): loser 60m never falsely blocks valid adjacent 30m', async () => {
-  await owner.put('/org/shop/staff', { staff: [{ name: 'A', offDays: [], offDates: [] }] });
+await testCase('3. Overlapping slot attempts are refused', async () => {
   const t3a = new Client('customer'); await t3a.login('t3a@test.dev', 'T3 A');
   const t3b = new Client('customer'); await t3b.login('t3b@test.dev', 'T3 B');
   const t3c = new Client('customer'); await t3c.login('t3c@test.dev', 'T3 C');
-  for (let round = 0; round < 4; round++) {
-    const start = 600 + round * 120; // distinct non-overlapping windows on d2
-    const rA = t3a.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d2, slotStart: start });
-    const rB = t3b.post('/bookings', { slug, type: 'slot', serviceIds: [svc60], date: d2, slotStart: start });
-    const rC = t3c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d2, slotStart: start + 30 });
-    const [a, b, c] = await Promise.all([rA, rB, rC]);
-    if (b.status === 201) {
-      assert.equal(a.status, 409);
-      assert.equal(c.status, 409);
-    } else {
-      assert.equal(a.status, 201, `round ${round}: a should win when b loses`);
-      assert.equal(c.status, 201, `round ${round}: c must NOT be blocked by phantom loser b`);
-    }
-  }
+  const [a, b, c] = await Promise.all([
+    t3a.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d2, slotStart: 600 }),
+    t3b.post('/bookings', { slug, type: 'slot', serviceIds: [svc60], date: d2, slotStart: 600 }),
+    t3c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d2, slotStart: 630 }),
+  ]);
+  for (const r of [a, b, c]) assert.equal(r.json?.error, 'slots_unavailable');
 });
 
-await testCase('4. Multi-chair consecutive slot fit: chair 1 (10:00-10:30 & 10:30-11:00) leaves chair 2 free for 60m', async () => {
-  await owner.put('/org/shop/staff', { staff: [{ name: 'A', offDays: [], offDates: [] }, { name: 'B', offDays: [], offDates: [] }] });
-  assert.equal((await customers[3].post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d3, slotStart: 600 })).status, 201);
-  assert.equal((await customers[4].post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d3, slotStart: 630 })).status, 201);
-  const avail = await customers[5].get(`/shops/${slug}/availability?date=${d3}&serviceIds=${svc60}`);
-  assert.equal(avail.json.slots.find((s) => s.start === 600)?.free, true);
-  assert.equal((await customers[5].post('/bookings', { slug, type: 'slot', serviceIds: [svc60], date: d3, slotStart: 600 })).status, 201);
+await testCase('4. Slot booking stays off after a staff change', async () => {
+  await owner.put('/org/shop/staff', { staff: [{ name: 'A', offDays: [], offDates: [] }] });
+  const r = await customers[5].post('/bookings', { slug, type: 'slot', serviceIds: [svc60], date: d3, slotStart: 600 });
+  assert.equal(r.status, 409);
+  assert.equal(r.json.error, 'slots_unavailable');
 });
 
-await testCase('5. Same customer rapid double-tap (4 concurrent calls on 2-chair slot) -> 1 wins, 3 get already_booked', async () => {
+await testCase('5. Repeated slot taps are refused', async () => {
   const rs = await Promise.all([0, 1, 2, 3].map(() => customers[6].post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d3, slotStart: 780 })));
-  assert.equal(rs.filter((r) => r.status === 201).length, 1);
-  assert.equal(rs.filter((r) => r.status === 409 && r.json?.error === 'already_booked').length, 3);
+  assert.equal(rs.filter((r) => r.status === 409 && r.json?.error === 'slots_unavailable').length, 4);
 });
 
-await testCase('6. Same customer MAX_ACTIVE=5 limit race: 4 concurrent bookings at count=4 -> 1 wins, 3 get too_many_active', async () => {
+await testCase('6. Slot bookings do not count toward the active queue limit', async () => {
   const c = customers[7];
-  for (let i = 0; i < 4; i++) {
-    assert.equal((await c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d4, slotStart: 600 + i * 30 })).status, 201);
-  }
-  const rs = await Promise.all([4, 5, 6, 7].map((i) => c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d4, slotStart: 600 + i * 30 })));
-  assert.equal(rs.filter((r) => r.status === 201).length, 1);
-  assert.equal(rs.filter((r) => r.status === 409 && r.json?.error === 'too_many_active').length, 3);
+  const rs = await Promise.all([0, 1, 2, 3].map((i) => c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d4, slotStart: 600 + i * 30 })));
+  assert.equal(rs.filter((r) => r.status === 409 && r.json?.error === 'slots_unavailable').length, 4);
 });
 
 await testCase('7. Queue capacity race (maxQueue=3): 2 waiting + 6 simultaneous joins -> strictly 1 wins, 5 get queue_unavailable', async () => {
@@ -209,21 +183,21 @@ await testCase('8. Same customer double-tap Join Queue -> strictly 1 wins, dupli
   assert.equal(rs.filter((r) => r.status === 409 && r.json?.error === 'already_queued').length, 2);
 });
 
-await testCase('9. Double-cancel yields 1 ok + 1 conflict, and cancelled slot can be re-grabbed concurrently by 1 winner', async () => {
-  const b = await customers[3].post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d5, slotStart: 660 });
-  assert.equal(b.status, 201);
+await testCase('9. Double-cancel of a queue booking yields 1 ok + 1 conflict', async () => {
+  const b = await customers[3].post('/bookings', { slug, type: 'queue', serviceIds: [svc30] });
+  assert.equal(b.status, 201, JSON.stringify(b.json));
   const id = b.json.booking.id;
   const cancels = await Promise.all([customers[3].post(`/bookings/${id}/cancel`), customers[3].post(`/bookings/${id}/cancel`)]);
   assert.equal(cancels.filter((r) => r.status === 200).length, 1);
   assert.equal(cancels.filter((r) => r.status === 409).length, 1);
 
   const grabs = await Promise.all([customers[3], customers[4], customers[5], customers[6]].map((c) => c.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d5, slotStart: 660 })));
-  assert.equal(grabs.filter((r) => r.status === 201).length, 1);
+  assert.equal(grabs.filter((r) => r.status === 409 && r.json?.error === 'slots_unavailable').length, 4);
 });
 
 await testCase('10. Concurrent double-review on done booking -> 1 wins, ratingCount increments once', async () => {
-  const bRes = await customers[8].post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d5, slotStart: 840 });
-  assert.equal(bRes.status, 201);
+  const bRes = await customers[0].post('/bookings', { slug, type: 'queue', serviceIds: [svc30] });
+  assert.equal(bRes.status, 201, JSON.stringify(bRes.json));
   const bId = bRes.json.booking.id;
   assert.equal((await owner.post(`/org/bookings/${bId}/action`, { action: 'done' })).status, 200);
 
@@ -235,33 +209,11 @@ await testCase('10. Concurrent double-review on done booking -> 1 wins, ratingCo
   assert.equal(shopInfo.json.shop.rating.count, 1);
 });
 
-await testCase('11. Party size scales duration/price & slot availability, and forName allows guest booking', async () => {
+await testCase('11. forName still allows a second queue ticket for someone else', async () => {
   await owner.put('/org/shop/settings', { maxQueue: 25 });
   const gUser = new Client('customer');
   await gUser.login('group@test.dev', 'Group User');
 
-  const av1 = await gUser.get(`/shops/${slug}/availability?date=${d5}&serviceIds=${svc30}&partySize=1`);
-  const av2 = await gUser.get(`/shops/${slug}/availability?date=${d5}&serviceIds=${svc30}&partySize=2`);
-  assert.equal(av1.status, 200);
-  assert.equal(av2.status, 200);
-  assert.equal(av2.json.durationMin, 60);
-
-  const freeForTwo = av2.json.slots.find((s) => s.free);
-  assert.ok(freeForTwo, 'Expected a free 60m slot for 2 people');
-  const grp = await gUser.post('/bookings', {
-    slug,
-    type: 'slot',
-    serviceIds: [svc30],
-    date: d5,
-    slotStart: freeForTwo.start,
-    partySize: 2,
-  });
-  assert.equal(grp.status, 201, JSON.stringify(grp.json));
-  assert.equal(grp.json.booking.partySize, 2);
-  assert.equal(grp.json.booking.durationMin, 60);
-  assert.equal(grp.json.booking.services[0].price, 300);
-
-  // Customer joins queue for self, then books a second queue ticket for someone else
   const selfQ = await gUser.post('/bookings', { slug, type: 'queue', serviceIds: [svc30] });
   assert.equal(selfQ.status, 201, JSON.stringify(selfQ.json));
   const guestQ = await gUser.post('/bookings', {
@@ -394,50 +346,15 @@ await testCase('14. Disabled org rejects all concurrent booking attempts with 40
   assert.equal(rs.filter((r) => r.status === 403 && r.json?.error === 'shop_disabled').length, 5);
 });
 
-await testCase('15. 2-minute SlotHold race, availability masking, release, and expiration recovery', async () => {
-  await Shop.updateOne(
-    { slug },
-    { $set: { isActive: true, disabledReason: '', staff: [{ name: 'Chair 1', active: true, offDays: [], offDates: [] }] } }
-  );
+await testCase('15. Slot holds are refused', async () => {
+  await Shop.updateOne({ slug }, { $set: { isActive: true, disabledReason: '' } });
   const cands = customers.slice(0, 4);
   const holdRaces = await Promise.all(cands.map((c) => c.post('/bookings/hold-slot', { slug, date: d5, slotStart: 960, serviceIds: [svc30] })));
-  const winners = holdRaces.map((r, i) => ({ r, c: cands[i] })).filter((x) => x.r.status === 201);
-  assert.equal(winners.length, 1);
-  assert.equal(holdRaces.filter((r) => r.status === 409 && r.json?.error === 'slot_taken').length, 3);
-
-  const holder = winners[0].c;
-  const rival = cands.find((c) => c !== holder);
-  assert.equal(winners[0].r.json.hold.ttlSec, 120);
-
-  // Public availability reflects the temporary lock
-  const avHeld = await rival.get(`/shops/${slug}/availability?date=${d5}&serviceIds=${svc30}`);
-  assert.equal(avHeld.json.slots.find((s) => s.start === 960).free, false);
-
-  // Rival cannot steal the held slot via direct booking; holder can confirm it and consume the hold
-  const rivalBook = await rival.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d5, slotStart: 960 });
-  assert.equal(rivalBook.status, 409);
-  const holderBook = await holder.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d5, slotStart: 960 });
-  assert.equal(holderBook.status, 201);
-  assert.equal(await SlotHold.countDocuments({}), 0);
-
-  // Switching held slot releases previous slot; DELETE releases immediately
-  assert.equal((await rival.post('/bookings/hold-slot', { slug, date: d5, slotStart: 990, serviceIds: [svc30] })).status, 201);
-  assert.equal((await rival.post('/bookings/hold-slot', { slug, date: d5, slotStart: 1020, serviceIds: [svc30] })).status, 201);
-  const avSwitch = await holder.get(`/shops/${slug}/availability?date=${d5}&serviceIds=${svc30}`);
-  assert.equal(avSwitch.json.slots.find((s) => s.start === 990).free, true);
-  assert.equal(avSwitch.json.slots.find((s) => s.start === 1020).free, false);
-
-  assert.equal((await rival.req('DELETE', `/bookings/hold-slot?slug=${slug}`)).status, 200);
-  const avDel = await holder.get(`/shops/${slug}/availability?date=${d5}&serviceIds=${svc30}`);
-  assert.equal(avDel.json.slots.find((s) => s.start === 1020).free, true);
-
-  // Expired hold is ignored even before MongoDB TTL sweep cleans it up
-  assert.equal((await rival.post('/bookings/hold-slot', { slug, date: d5, slotStart: 1020, serviceIds: [svc30] })).status, 201);
-  await SlotHold.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1000) } });
-  const avExp = await holder.get(`/shops/${slug}/availability?date=${d5}&serviceIds=${svc30}`);
-  assert.equal(avExp.json.slots.find((s) => s.start === 1020).free, true);
-  const holderBookExp = await holder.post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d5, slotStart: 1020 });
-  assert.equal(holderBookExp.status, 201);
+  assert.equal(holdRaces.filter((r) => r.status === 409 && r.json?.error === 'slots_unavailable').length, 4);
+  const book = await cands[0].post('/bookings', { slug, type: 'slot', serviceIds: [svc30], date: d5, slotStart: 960 });
+  assert.equal(book.status, 409);
+  assert.equal(book.json.error, 'slots_unavailable');
+  assert.equal((await cands[1].req('DELETE', `/bookings/hold-slot?slug=${slug}`)).status, 200);
 });
 
 origLog(`\n${passed} race/concurrency checks passed${process.exitCode ? ', some FAILED' : ''}`);

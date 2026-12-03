@@ -284,6 +284,7 @@ export default function TicketCard({ booking }) {
           {b.slotTime && <span>· {time12(b.slotTime)}</span>}
           {b.partySize > 1 && <span>· {b.partySize} people</span>}
           {b.forName && <span>· For {b.forName}</span>}
+          {b.status === 'cancelled' && b.cancelReason && <span>· {b.cancelReason}</span>}
         </div>
 
         {/* Row 3: Services & Action */}

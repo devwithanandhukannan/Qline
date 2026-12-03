@@ -11,6 +11,7 @@ import publicRoutes from './routes/public.js';
 import bookingRoutes from './routes/bookings.js';
 import orgRoutes from './routes/org.js';
 import adminRoutes from './routes/admin.js';
+import ticketRoutes from './routes/tickets.js';
 
 export function createApp() {
   const app = express();
@@ -27,7 +28,7 @@ export function createApp() {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'X-Qline-App'],
+      allowedHeaders: ['Content-Type', 'X-Qline-App', 'X-Ticket-Key'],
       maxAge: 600,
     })
   );
@@ -53,6 +54,7 @@ export function createApp() {
   api.use('/auth', authRoutes);
   api.use('/', publicRoutes);
   api.use('/bookings', bookingRoutes);
+  api.use('/tickets', ticketRoutes);
   api.use('/org', orgRoutes);
   api.use('/admin', adminRoutes);
   app.use('/api', api);

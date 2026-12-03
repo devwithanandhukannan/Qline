@@ -18,13 +18,13 @@ const WHY = [
 ];
 const STEPS = [
   ['1. Find your shop', 'Scan the QR on the wall or search by name or area.', FindShopArt],
-  ['2. Join or book', 'Take a live token, or pick a free slot for later.', BookTokenArt],
+  ['2. Join the queue', 'Leave your name and take a live token. No account needed.', BookTokenArt],
   ['3. Walk in on time', 'Watch your turn live, then rate the visit.', WalkInArt],
 ];
 const FAQ = [
-  ['Is Qline free for customers?', 'Yes. You never pay to join a queue or book a slot.'],
+  ['Is Qline free for customers?', 'Yes. You never pay to join a queue.'],
   ['Do I need to install an app?', 'No. Qline runs in your browser, and you can add it to your home screen.'],
-  ['What if the shop closes early?', 'Shops can change a single day. Your booking shows the update.'],
+  ['What if the shop closes early?', 'Your ticket shows that the visit was cancelled, and why.'],
   ['Who can leave a rating?', 'Only customers with a completed visit.'],
 ];
 
@@ -47,7 +47,7 @@ export default function Landing() {
 
       <main className="lp">
         <section className="lp-hero">
-          <h1 className="enter">Skip the wait.<br />Join the queue.<br />Book in seconds.</h1>
+          <h1 className="enter">Skip the wait.<br />Join the queue.<br />Walk in on time.</h1>
           <p className="lede enter">See your turn live at your local barber, salon or cafe, and walk in right on time.</p>
           <div className="lp-cta enter">
             <Link href="/explore" className="btn">Find a shop</Link>
@@ -56,7 +56,7 @@ export default function Landing() {
           <div className="lp-stage enter">
             <img
               src="/hero-stage.jpg"
-              alt="Qline live queue token, time slot selector, and QR check-in preview"
+              alt="Qline live queue token and QR check-in preview"
               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
             />
           </div>
@@ -78,8 +78,8 @@ export default function Landing() {
       <section className="lp-grey reveal">
         <div className="lp">
           <div className="kicker" style={{ marginBottom: 16 }}>What is Qline</div>
-          <p className="lp-statement">Qline is a free, simple queue and booking app for local shops. <span>Customers join from their phone. Shops run the line from theirs. Nobody waits in the dark.</span></p>
-          <div className="lp-words"><span>Live queue</span><span>Time slots</span><span>QR scan</span><span>Email code</span><span>Google sign in</span><span>Ratings</span></div>
+          <p className="lp-statement">Qline is a free, simple queue for local shops. <span>Customers join from their phone. Shops run the line from theirs. Nobody waits in the dark.</span></p>
+          <div className="lp-words"><span>Live queue</span><span>QR scan</span><span>Your name</span><span>Email code</span><span>Google sign in</span><span>Ratings</span></div>
         </div>
       </section>
 

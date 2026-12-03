@@ -23,13 +23,16 @@ export default function Explore() {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [geo, setGeo] = useState(null);
-  const [data, setData] = useState(null);
+  const [shops, setShops] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [more, setMore] = useState(false);
   const [error, setError] = useState('');
   const [scan, setScan] = useState(false);
   const [locating, setLocating] = useState(false);
   const seq = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (nextPage = 1) => {
     const id = ++seq.current;
     const p = new URLSearchParams();
     if (q.trim()) p.set('q', q.trim());
@@ -38,27 +41,29 @@ export default function Explore() {
       p.set('lat', geo.lat);
       p.set('lng', geo.lng);
     }
+    p.set('page', String(nextPage));
     try {
       const r = await api(`/shops?${p}`);
-      if (id === seq.current) {
-        setData(r);
-        setError('');
-      }
+      if (id !== seq.current) return;
+      setTotal(r.total);
+      setPage(nextPage);
+      setShops((prev) => (nextPage === 1 ? r.shops : [...(prev || []), ...r.shops]));
+      setError('');
     } catch (e) {
       if (id === seq.current) setError(e.message);
     }
   }, [q, cat, geo]);
 
   useEffect(() => {
-    const t = setTimeout(load, q ? 300 : 0);
+    const t = setTimeout(() => load(1), q ? 300 : 0);
     return () => clearTimeout(t);
   }, [load, q]);
 
-  // keep queue numbers fresh while the page is open
+  // keep queue numbers fresh while the first page is open
   useEffect(() => {
-    const t = setInterval(() => document.visibilityState === 'visible' && load(), 20000);
+    const t = setInterval(() => document.visibilityState === 'visible' && page === 1 && load(1), 20000);
     return () => clearInterval(t);
-  }, [load]);
+  }, [load, page]);
 
   function nearMe() {
     if (geo) return setGeo(null);
@@ -99,19 +104,33 @@ export default function Explore() {
           ))}
         </div>
 
-        {error && <div className="card center"><p className="muted">{error}</p><Button variant="secondary" size="sm" onClick={load} style={{ marginTop: 12 }}>Try again</Button></div>}
+        {error && <div className="card center"><p className="muted">{error}</p><Button variant="secondary" size="sm" onClick={() => load(1)} style={{ marginTop: 12 }}>Try again</Button></div>}
 
-        {!data && !error && <ShopCardSkeleton count={3} />}
+        {!shops && !error && <ShopCardSkeleton count={3} />}
 
-        {data && data.shops.length === 0 && (
+        {shops && shops.length === 0 && (
           <Empty icon={<Search />} title="No shops found">
             {q || cat ? 'Try a different name, or clear the filters.' : 'No shops have joined yet. Ask your favourite shop to join Qline.'}
           </Empty>
         )}
 
-        {data && (
+        {shops && shops.length > 0 && (
           <div className="stack">
-            {data.shops.map((s) => <ShopCard key={s.id} shop={s} />)}
+            {shops.map((s) => <ShopCard key={s.id} shop={s} />)}
+            {shops.length < total && (
+              <Button
+                variant="secondary"
+                block
+                loading={more}
+                onClick={async () => {
+                  setMore(true);
+                  await load(page + 1);
+                  setMore(false);
+                }}
+              >
+                Load more
+              </Button>
+            )}
           </div>
         )}
       </div>

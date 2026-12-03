@@ -20,7 +20,6 @@ const SECTIONS = [
   ['profile', 'Profile'],
   ['services', 'Services'],
   ['hours', 'Hours'],
-  ['staff', 'Staff'],
   ['rules', 'Rules'],
   ['qr', 'QR code'],
   ['account', 'Account'],
@@ -132,7 +131,7 @@ function Services({ shop, reload }) {
 
   return (
     <div className="stack">
-      <p className="muted small">Duration drives the wait time estimate and the slot lengths customers see.</p>
+      <p className="muted small">Duration drives the wait customers see.</p>
       <div className="list">
         {list.map((s, i) => (
           <div key={s.id || `n${i}`} className="item svc-row">
@@ -285,57 +284,71 @@ function Staff({ shop, reload }) {
 /* ---------------- Rules ---------------- */
 function Rules({ shop, reload }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const { busy, errs, run } = useSave(reload);
   const s0 = shop.settings;
-  const [s, setS] = useState({ acceptQueue: s0.acceptQueue, acceptSlots: s0.acceptSlots, enableTvScreen: !!s0.enableTvScreen, maxQueue: String(s0.maxQueue), slotIntervalMin: String(s0.slotIntervalMin), graceMin: String(s0.graceMin), advanceDays: String(s0.advanceDays) });
-  const num = (k) => (e) => setS({ ...s, [k]: e.target.value.replace(/\D/g, '') });
+  const [chairs, setChairs] = useState(String(s0.chairs || 1));
+  const [maxQueue, setMaxQueue] = useState(String(s0.maxQueue));
+  const [graceMin, setGraceMin] = useState(String(s0.graceMin));
+  const [pin, setPin] = useState('');
+  const [pinSet, setPinSet] = useState(!!s0.counterPinSet);
   const [err, setErr] = useState('');
-  const tvLink = `${CUSTOMER_URL}/tv/${shop.slug}`;
 
   function save() {
-    if (!s.acceptQueue && !s.acceptSlots) return setErr('Keep at least one of queue or slot booking on');
+    const n = { chairs: Number(chairs), maxQueue: Number(maxQueue), graceMin: Number(graceMin) };
+    if (![n.chairs, n.maxQueue, n.graceMin].every((x) => Number.isInteger(x) && x >= 1)) {
+      setErr('Use whole numbers for chairs, queue length and grace time.');
+      return;
+    }
     setErr('');
-    run(() => api('/org/shop/settings', { method: 'PUT', body: { acceptQueue: s.acceptQueue, acceptSlots: s.acceptSlots, enableTvScreen: s.enableTvScreen, maxQueue: Number(s.maxQueue), slotIntervalMin: Number(s.slotIntervalMin), graceMin: Number(s.graceMin), advanceDays: Number(s.advanceDays) } }));
+    run(() => api('/org/shop/settings', {
+      method: 'PUT',
+      body: { acceptQueue: true, acceptSlots: false, chairs: n.chairs, maxQueue: n.maxQueue, graceMin: n.graceMin },
+    }));
   }
 
-  async function copyTvLink() {
-    try {
-      await navigator.clipboard.writeText(tvLink);
-      toast.show('TV display link copied');
-    } catch {
-      toast.error('Could not copy link');
+  async function savePin() {
+    if (!/^\d{4}$/.test(pin)) return setErr('Use a 4 digit PIN');
+    setErr('');
+    const ok = await run(() => api('/org/counter/pin', { method: 'PUT', body: { pin } }), 'Counter PIN saved');
+    if (ok) {
+      setPinSet(true);
+      setPin('');
     }
   }
 
-  function toggleTv(v) {
-    setS((cur) => ({ ...cur, enableTvScreen: v }));
-    run(() => api('/org/shop/settings', { method: 'PUT', body: { enableTvScreen: v } }));
+  async function clearPin() {
+    const ok = await confirm({ title: 'Remove the counter PIN?', message: 'Anyone with this phone can then start and finish customers.', confirmText: 'Remove PIN', destructive: true });
+    if (!ok) return;
+    try {
+      await api('/org/counter/pin', { method: 'DELETE' });
+      setPinSet(false);
+      setPin('');
+      toast.show('Counter PIN removed');
+      await reload();
+    } catch (e) {
+      toast.error(e.message);
+    }
   }
 
   return (
     <div className="stack">
-      <div className="list">
-        <div className="item"><div className="grow"><b>Live queue</b><div className="small muted">Customers join today and see their turn live. Best for walk-in shops.</div></div><Switch checked={s.acceptQueue} onChange={(v) => setS({ ...s, acceptQueue: v })} label="Live queue" /></div>
-        <div className="item"><div className="grow"><b>Slot booking</b><div className="small muted">Customers pick a time, today or in the coming days.</div></div><Switch checked={s.acceptSlots} onChange={(v) => setS({ ...s, acceptSlots: v })} label="Slot booking" /></div>
-        <div className="item"><div className="grow"><b>Live TV / Counter display (optional)</b><div className="small muted">Public fullscreen screen showing Now Serving &amp; Up Next on a shop TV or tablet.</div></div><Switch checked={s.enableTvScreen} onChange={toggleTv} label="Live TV display" /></div>
-      </div>
-      {s.enableTvScreen && (
-        <div className="card stack-sm">
-          <b>Shop TV screen link</b>
-          <span className="small muted" style={{ wordBreak: 'break-all' }}>{tvLink}</span>
-          <div className="row wrap" style={{ gap: 8 }}>
-            <Button type="button" variant="secondary" onClick={copyTvLink}>Copy link</Button>
-            <a href={tvLink} target="_blank" rel="noopener noreferrer" className="btn secondary">Open TV screen</a>
-          </div>
-        </div>
-      )}
-      <Input label="Maximum people in the queue" inputMode="numeric" value={s.maxQueue} onChange={num('maxQueue')} error={errs.maxQueue} hint="New people are blocked once the queue is this long." />
-      <Input label="Slot length step (minutes)" inputMode="numeric" value={s.slotIntervalMin} onChange={num('slotIntervalMin')} error={errs.slotIntervalMin} hint="Slots start every 10 to 240 minutes, for example every 30." />
-      <Input label="Grace period (minutes)" inputMode="numeric" value={s.graceMin} onChange={num('graceMin')} error={errs.graceMin} hint="How long you wait for a customer after their turn before marking a no-show." />
-      <Input label="Book how many days ahead" inputMode="numeric" value={s.advanceDays} onChange={num('advanceDays')} error={errs.advanceDays} hint="0 means today only." />
-      <div className="card small muted">Qline also stops the queue by itself when the people waiting could not finish before closing time.</div>
+      <p className="muted small">Chairs are how many people you can serve at once. The queue uses that number for the wait.</p>
+      <Input label="Chairs" inputMode="numeric" value={chairs} onChange={(e) => setChairs(e.target.value.replace(/\D/g, ''))} error={errs.chairs} hint="1 to 20. This replaces staff days off." />
+      <Input label="Maximum people in the queue" inputMode="numeric" value={maxQueue} onChange={(e) => setMaxQueue(e.target.value.replace(/\D/g, ''))} error={errs.maxQueue} hint="New people are blocked once the queue is this long." />
+      <Input label="Grace period (minutes)" inputMode="numeric" value={graceMin} onChange={(e) => setGraceMin(e.target.value.replace(/\D/g, ''))} error={errs.graceMin} hint="How long you usually wait for a customer after their turn before marking a no-show." />
+      <div className="card small muted">The queue also stops by itself when the people waiting could not finish before closing time. Use pause on Today for a short break.</div>
       {err && <span className="err-text" role="alert">{err}</span>}
       <Button block loading={busy} onClick={save}>Save rules</Button>
+      <div className="card stack">
+        <b>Counter PIN</b>
+        <p className="small muted">{pinSet ? 'A PIN is set. The phone on the counter must enter it before Start, Done, walk-ins, pause or running late.' : 'Optional. Set a 4 digit PIN if this phone sits on the counter.'}</p>
+        <Input label={pinSet ? 'New PIN' : 'PIN'} inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+        <div className="row wrap" style={{ gap: 8 }}>
+          <Button type="button" variant="secondary" onClick={savePin} disabled={pin.length !== 4}>{pinSet ? 'Change PIN' : 'Set PIN'}</Button>
+          {pinSet && <Button type="button" variant="danger-soft" onClick={clearPin}>Remove PIN</Button>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -438,7 +451,6 @@ function Settings() {
     profile: <Profile key="p" shop={shop} reload={reload} />,
     services: <Services key="s" shop={shop} reload={reload} />,
     hours: <Hours key="h" shop={shop} reload={reload} />,
-    staff: <Staff key="st" shop={shop} reload={reload} />,
     rules: <Rules key="r" shop={shop} reload={reload} />,
     qr: <QrBlock key="q" shop={shop} />,
     account: <Account key="a" />,

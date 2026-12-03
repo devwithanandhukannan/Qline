@@ -2,7 +2,6 @@
 import { useRouter } from 'next/navigation';
 import Shell from '@/components/Shell';
 import { PwaInstallCard } from '@/components/Pwa';
-import TvAdsManager from '@/components/TvAdsManager';
 import { Button } from '@/components/ui';
 import { LogOut } from '@/components/icons';
 import { useAuth } from '@/lib/auth';
@@ -20,13 +19,8 @@ function AdminSettings() {
     <div className="stack-lg" style={{ maxWidth: 680, margin: '0 auto' }}>
       <div className="enter">
         <h1>Settings</h1>
-        <p className="small muted">Manage Live TV video ads, administrator account, and Qline Admin PWA.</p>
+        <p className="small muted">Administrator account and the Qline Admin app.</p>
       </div>
-
-      <section className="stack-sm">
-        <div className="section-title">Live TV Video Ads</div>
-        <TvAdsManager />
-      </section>
 
       <section className="stack-sm">
         <div className="section-title">Admin App (PWA)</div>

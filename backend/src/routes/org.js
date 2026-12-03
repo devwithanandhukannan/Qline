@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { validate, requireAuth } from '../middleware/core.js';
+import { validate, requireAuth, cookieOpts } from '../middleware/core.js';
 import { idParam } from '../validators/common.js';
 import * as D from '../validators/shop.js';
 import { Shop } from '../models/Shop.js';
@@ -8,13 +8,18 @@ import { Booking } from '../models/Booking.js';
 import { Counter } from '../models/Counter.js';
 import { Review } from '../models/Review.js';
 import { User } from '../models/User.js';
-import { badRequest, conflict, forbidden, notFound, AppError } from '../utils/errors.js';
-import { nowInZone, addDays, eachDay, daysBetween, minToHHMM } from '../utils/time.js';
+import rateLimit from 'express-rate-limit';
+import { env } from '../config/env.js';
+import { badRequest, conflict, forbidden, notFound, unauthorized, AppError } from '../utils/errors.js';
+import { nowInZone, eachDay, daysBetween, minToHHMM } from '../utils/time.js';
 import { resolveDay, capacityOn, openStatus } from '../services/schedule.js';
 import { estimateQueue } from '../services/queue.js';
 import { buildReport, buildCustomers } from '../services/reports.js';
 import { firstName } from '../services/present.js';
 import { notifyBookingStatus, notifyQueueTurnUpdates, notifyShopDelay } from '../services/webPush.js';
+import { cancelClosedWaiting } from '../services/dayClose.js';
+import { COUNTER_COOKIE, assertCounter, counterUnlocked, signCounter } from '../services/counter.js';
+import { hashPassword, verifyPassword } from '../utils/password.js';
 import { withDistributedLock } from '../utils/lock.js';
 
 const r = Router();
@@ -35,6 +40,12 @@ function requireActiveShop(req, _res, next) {
     throw forbidden(req.shop.disabledReason ? `Your shop is turned off by admin: ${req.shop.disabledReason}` : 'Your shop is currently turned off by admin.', 'shop_disabled');
   }
   next();
+}
+
+function ownerSettings(s) {
+  const raw = s.settings?.toObject ? s.settings.toObject() : { ...(s.settings || {}) };
+  const { counterPinHash, ...rest } = raw;
+  return { ...rest, counterPinSet: Boolean(counterPinHash), acceptQueue: true, acceptSlots: false };
 }
 
 const presentOwnerShop = (s) => ({
@@ -59,7 +70,7 @@ const presentOwnerShop = (s) => ({
   staff: s.staff.map((x) => ({ id: String(x._id), name: x.name, active: x.active, offDays: x.offDays, offDates: x.offDates })),
   weekly: [...s.weekly].sort((a, b) => a.day - b.day).map((d) => ({ day: d.day, open: d.open, intervals: d.intervals.map((i) => ({ start: i.start, end: i.end })) })),
   overrides: [...s.overrides].sort((a, b) => a.date.localeCompare(b.date)).map((o) => ({ date: o.date, closed: o.closed, note: o.note, intervals: o.intervals.map((i) => ({ start: i.start, end: i.end })) })),
-  settings: s.settings.toObject ? s.settings.toObject() : s.settings,
+  settings: ownerSettings(s),
   rating: { avg: Math.round(s.ratingAvg * 10) / 10, count: s.ratingCount },
 });
 
@@ -106,6 +117,7 @@ r.post('/shop', validate({ body: D.createShopDto }), async (req, res) => {
     owner: req.user._id,
     timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',
     services: services?.length ? services.map(({ _id, ...s }) => s) : [{ name: rest.category === 'cafe' ? 'Table for 2' : 'Haircut', durationMin: rest.category === 'cafe' ? 60 : 30, price: 0 }],
+    settings: { acceptQueue: true, acceptSlots: false, chairs: 1 },
   });
   res.status(201).json({ shop: presentOwnerShop(shop) });
 });
@@ -128,12 +140,20 @@ r.put('/shop/services', withShop, validate({ body: D.servicesDto }), async (req,
 r.put('/shop/schedule', withShop, validate({ body: D.scheduleDto }), async (req, res) => {
   req.shop.weekly = req.valid.body.weekly;
   await req.shop.save();
+  await cancelClosedWaiting(req.shop);
   res.json({ shop: presentOwnerShop(req.shop) });
 });
 
 r.put('/shop/settings', withShop, validate({ body: D.settingsDto }), async (req, res) => {
-  for (const [k, v] of Object.entries(req.valid.body)) req.shop.settings[k] = v;
-  if (!req.shop.settings.acceptQueue && !req.shop.settings.acceptSlots) throw badRequest('Turn on at least queue or slot booking.');
+  if (req.valid.body.acceptQueue === false) {
+    throw badRequest('Keep the live queue on. Use pause on Today if you need a break.');
+  }
+  for (const [k, v] of Object.entries(req.valid.body)) {
+    if (k === 'acceptSlots') continue;
+    req.shop.settings[k] = v;
+  }
+  req.shop.settings.acceptQueue = true;
+  req.shop.settings.acceptSlots = false;
   await req.shop.save();
   res.json({ shop: presentOwnerShop(req.shop) });
 });
@@ -142,6 +162,7 @@ r.put('/shop/staff', withShop, validate({ body: D.staffDto }), async (req, res) 
   const known = new Set(req.shop.staff.map((s) => String(s._id)));
   req.shop.staff = req.valid.body.staff.map(({ _id, ...s }) => (_id && known.has(_id) ? { _id, ...s } : s));
   await req.shop.save();
+  await cancelClosedWaiting(req.shop);
   res.json({ shop: presentOwnerShop(req.shop) });
 });
 
@@ -152,13 +173,46 @@ r.post('/shop/overrides', withShop, validate({ body: D.overrideDto }), async (re
   const rest = req.shop.overrides.filter((x) => x.date !== o.date);
   req.shop.overrides = [...rest, { date: o.date, closed: o.closed, intervals: o.closed ? [] : o.intervals, note: o.note }];
   await req.shop.save();
+  await cancelClosedWaiting(req.shop);
   res.json({ shop: presentOwnerShop(req.shop) });
 });
 
 r.delete('/shop/overrides/:date', withShop, validate({ params: D.overrideParam }), async (req, res) => {
   req.shop.overrides = req.shop.overrides.filter((x) => x.date !== req.valid.params.date);
   await req.shop.save();
+  await cancelClosedWaiting(req.shop);
   res.json({ shop: presentOwnerShop(req.shop) });
+});
+
+const pinLimit = rateLimit({
+  windowMs: 10 * 60_000,
+  limit: 10,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test',
+  message: { error: 'rate_limited', message: 'Too many PIN attempts. Please wait a few minutes.' },
+});
+
+r.post('/counter/unlock', withShop, pinLimit, validate({ body: D.pinDto }), async (req, res) => {
+  const hash = req.shop.settings.counterPinHash;
+  if (!hash) return res.json({ ok: true, counterPinSet: false });
+  if (!verifyPassword(req.valid.body.pin, hash)) throw unauthorized('That PIN is not correct.', 'bad_pin');
+  res.cookie(COUNTER_COOKIE, signCounter(req.shop._id, hash), cookieOpts(12 * 60 * 60 * 1000));
+  res.json({ ok: true });
+});
+
+r.put('/counter/pin', withShop, validate({ body: D.pinDto }), async (req, res) => {
+  req.shop.settings.counterPinHash = hashPassword(req.valid.body.pin);
+  await req.shop.save();
+  res.cookie(COUNTER_COOKIE, signCounter(req.shop._id, req.shop.settings.counterPinHash), cookieOpts(12 * 60 * 60 * 1000));
+  res.json({ ok: true, counterPinSet: true });
+});
+
+r.delete('/counter/pin', withShop, async (req, res) => {
+  req.shop.settings.counterPinHash = '';
+  await req.shop.save();
+  res.clearCookie(COUNTER_COOKIE, cookieOpts(0));
+  res.json({ ok: true, counterPinSet: false });
 });
 
 // ---------- live queue ----------
@@ -171,7 +225,14 @@ r.get('/queue', withShop, async (req, res) => {
   const st = openStatus(req.shop, now);
   res.json({
     date: now.date,
-    status: { state: st.state, closesAt: st.closesAt != null ? minToHHMM(st.closesAt) : null, capacity: capacityOn(req.shop, now.date), note: resolveDay(req.shop, now.date).note },
+    counterLocked: !counterUnlocked(req, req.shop),
+    status: {
+      state: st.state,
+      closesAt: st.closesAt != null ? minToHHMM(st.closesAt) : null,
+      opensAt: st.state === 'later' && st.opensAtMin != null ? minToHHMM(st.opensAtMin) : null,
+      capacity: capacityOn(req.shop, now.date),
+      note: resolveDay(req.shop, now.date).note,
+    },
     settings: { queuePaused: req.shop.settings.queuePaused, delayMin: req.shop.settings.delayMin, delayNote: req.shop.settings.delayNote, graceMin: req.shop.settings.graceMin },
     summary: { waiting: rows.filter((b) => b.status === 'waiting').length, serving: rows.filter((b) => b.status === 'serving').length, done: rows.filter((b) => b.status === 'done').length, waitMin: est.waitMin },
     bookings: await rowsFor(rows),
@@ -179,12 +240,14 @@ r.get('/queue', withShop, async (req, res) => {
 });
 
 r.post('/queue/pause', withShop, requireActiveShop, validate({ body: D.pauseDto }), async (req, res) => {
+  assertCounter(req, req.shop);
   req.shop.settings.queuePaused = req.valid.body.paused;
   await req.shop.save();
   res.json({ ok: true, paused: req.shop.settings.queuePaused });
 });
 
 r.post('/queue/delay', withShop, requireActiveShop, validate({ body: D.delayDto }), async (req, res) => {
+  assertCounter(req, req.shop);
   req.shop.settings.delayMin = req.valid.body.delayMin;
   req.shop.settings.delayNote = req.valid.body.delayMin ? req.valid.body.note : '';
   await req.shop.save();
@@ -195,6 +258,7 @@ r.post('/queue/delay', withShop, requireActiveShop, validate({ body: D.delayDto 
 });
 
 r.post('/bookings/:id/action', withShop, validate({ params: idParam, body: D.actionDto }), async (req, res) => {
+  assertCounter(req, req.shop);
   const { action } = req.valid.body;
   const out = await withDistributedLock(`booking-act:${req.valid.params.id}`, async () => {
     const b = await Booking.findOne({ _id: req.valid.params.id, shop: req.shop._id });
@@ -233,6 +297,7 @@ r.post('/bookings/:id/action', withShop, validate({ params: idParam, body: D.act
 });
 
 r.post('/walkin', withShop, requireActiveShop, validate({ body: D.walkinDto }), async (req, res) => {
+  assertCounter(req, req.shop);
   const { name, phone, serviceIds } = req.valid.body;
   const chosen = req.shop.services.filter((s) => s.active && serviceIds.includes(String(s._id)));
   if (!chosen.length) throw badRequest('Pick at least one service');
@@ -253,6 +318,7 @@ r.post('/walkin', withShop, requireActiveShop, validate({ body: D.walkinDto }), 
       durationMin: chosen.reduce((a, s) => a + s.durationMin, 0),
     });
   });
+  notifyQueueTurnUpdates(req.shop, b.date).catch(() => {});
   res.status(201).json({ id: String(b._id), token: b.token });
 });
 

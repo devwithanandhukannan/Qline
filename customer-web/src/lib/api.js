@@ -17,11 +17,11 @@ export class ApiError extends Error {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const emit = (name, detail) => typeof window !== 'undefined' && window.dispatchEvent(new CustomEvent(name, { detail }));
 
-async function once(path, { method = 'GET', body, signal } = {}) {
+async function once(path, { method = 'GET', body, signal, headers } = {}) {
   const res = await fetch(`/api${path}`, {
     method,
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', 'X-Qline-App': APP },
+    headers: { 'Content-Type': 'application/json', 'X-Qline-App': APP, ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
     cache: 'no-store',

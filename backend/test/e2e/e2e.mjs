@@ -98,9 +98,9 @@ await t('auth: owner signup and session cookie flags', async () => {
   assert.equal(r.json.user.role, 'owner');
   const me = await owner.get('/auth/me'); assert.equal(me.status, 200); assert.equal(me.json.user.email, 'owner@test.dev');
 });
-await t('auth: same email cannot use the other app', async () => {
+await t('auth: same email can join a queue and run a shop', async () => {
   await mongoose.connection.collection('otps').deleteMany({});
-  const r = await cust.post('/auth/otp/request', { email: 'owner@test.dev' }); assert.equal(r.status, 409); assert.equal(r.json.error, 'wrong_app');
+  const r = await cust.post('/auth/otp/request', { email: 'owner@test.dev' }); assert.equal(r.status, 200, JSON.stringify(r.json));
 });
 await t('auth: refresh rotates and old token is rejected (reuse detection)', async () => {
   const old = owner.jar.get('qline_owner_r');
@@ -166,25 +166,22 @@ await t('public: availability shows slots and hides the past', async () => {
 });
 
 let slotTime;
-await t('booking: slot booking, conflict with second customer, own double booking', async () => {
+await t('booking: slot booking is turned off', async () => {
   const tomorrow = dayIn(1);
   slotTime = { date: tomorrow, start: 11 * 60 };
   let r = await cust.post('/bookings', { slug, type: 'slot', serviceIds: [svcId], date: tomorrow, slotStart: 660 });
-  assert.equal(r.status, 201, JSON.stringify(r.json)); assert.equal(r.json.booking.slotTime, '11:00');
-  assert.equal((await cust.post('/bookings', { slug, type: 'slot', serviceIds: [svcId], date: tomorrow, slotStart: 660 })).json.error, 'already_booked');
+  assert.equal(r.status, 409, JSON.stringify(r.json)); assert.equal(r.json.error, 'slots_unavailable');
   await mongoose.connection.collection('otps').deleteMany({});
   assert.equal((await cust2.login('cust2@test.dev', 'Bala Menon')).status, 200);
-  r = await cust2.post('/bookings', { slug, type: 'slot', serviceIds: [svcId], date: tomorrow, slotStart: 660 });
-  assert.equal(r.status, 409); assert.equal(r.json.error, 'slot_taken');
   r = await cust2.post('/bookings', { slug, type: 'slot', serviceIds: [svcId], date: tomorrow, slotStart: 690 });
-  assert.equal(r.status, 201);
+  assert.equal(r.status, 409); assert.equal(r.json.error, 'slots_unavailable');
 });
-await t('booking: concurrent grab of the last slot gives exactly one winner', async () => {
+await t('booking: concurrent slot grabs are all refused', async () => {
   const tomorrow = slotTime.date;
   const extra = [];
   for (let i = 0; i < 4; i++) { const c = new Client('customer'); await mongoose.connection.collection('otps').deleteMany({}); await c.login(`race${i}@test.dev`, `Racer ${i}x`); extra.push(c); }
   const rs = await Promise.all(extra.map((c) => c.post('/bookings', { slug, type: 'slot', serviceIds: [svcId], date: tomorrow, slotStart: 780 })));
-  assert.equal(rs.filter((x) => x.status === 201).length, 1, JSON.stringify(rs.map((x) => x.status)));
+  assert.equal(rs.filter((x) => x.status === 409 && x.json.error === 'slots_unavailable').length, 4, JSON.stringify(rs.map((x) => x.status)));
 });
 await t('booking: queue join, position, max queue, no duplicates', async () => {
   let r = await cust.post('/bookings', { slug, type: 'queue', serviceIds: [svcId] });
@@ -256,7 +253,7 @@ await t('org: calendar, day, reports, customers', async () => {
   assert.equal(rep.json.ratings.avg, 5); assert.equal(rep.json.topServices[0].name, 'Haircut');
   assert.equal((await owner.get(`/org/reports?from=${today}&to=2000-01-01`)).status, 400);
   assert.equal((await owner.get(`/org/reports?from=2020-01-01&to=${today}`)).status, 400, 'over one year');
-  const cu = await owner.get('/org/customers'); assert.equal(cu.json.total, 3);
+  const cu = await owner.get('/org/customers'); assert.equal(cu.json.total, 2);
   const f = await owner.get('/org/customers?q=asha'); assert.equal(f.json.total, 1); assert.equal(f.json.customers[0].visits, 1);
 });
 await t('security: cookies are httpOnly and unknown routes 404 as JSON', async () => {
@@ -283,7 +280,7 @@ await t('google: sign-in creates a customer, reuses it, enforces app role, rejec
   r = await g2.post('/auth/google', { idToken: gtoken('gita@test.dev') }); assert.equal(r.status, 200);
   assert.equal(await mongoose.connection.collection('users').countDocuments({ email: 'gita@test.dev' }), 1);
   const o = new Client('owner');
-  r = await o.post('/auth/google', { idToken: gtoken('gita@test.dev') }); assert.equal(r.status, 409); assert.equal(r.json.error, 'wrong_app');
+  r = await o.post('/auth/google', { idToken: gtoken('gita@test.dev') }); assert.equal(r.status, 200, JSON.stringify(r.json)); assert.equal(r.json.user.role, 'owner');
   r = await o.post('/auth/google', { idToken: gtoken('x@test.dev', 'X', { email_verified: false }) }); assert.equal(r.status, 401);
   r = await o.post('/auth/google', { idToken: 'x'.repeat(150) }); assert.equal(r.status, 401);
   r = await o.post('/auth/google', { idToken: 'short' }); assert.equal(r.status, 400);

@@ -107,7 +107,7 @@ function Reports() {
             <div className="kpi stat"><b>{t.newCustomers}</b><span>New customers</span></div>
             <div className="kpi stat"><b>{t.returningCustomers}</b><span>Returning</span></div>
             <div className="kpi stat"><b>{t.noShowRate}%</b><span>No-show rate</span></div>
-            <div className="kpi stat"><b>{money(t.revenue).replace('Free', '₹0')}</b><span>Revenue</span></div>
+            <div className="kpi stat"><b>{money(t.revenue).replace('Free', '₹0')}</b><span>Service value</span></div>
             <div className="kpi stat"><b>{t.avgServiceMin} min</b><span>Avg service time</span></div>
             <div className="kpi stat"><b>{t.walkins}</b><span>Walk-ins</span></div>
             <div className="kpi stat"><b>{data.ratings.count ? data.ratings.avg : '-'}</b><span>Avg rating ({data.ratings.count})</span></div>

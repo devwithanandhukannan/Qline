@@ -9,68 +9,25 @@ import { Booking } from '../models/Booking.js';
 import { Counter } from '../models/Counter.js';
 import { Review } from '../models/Review.js';
 import { notFound, conflict, badRequest, forbidden, AppError } from '../utils/errors.js';
-import { nowInZone, daysBetween } from '../utils/time.js';
-import { queueDecision, positionOf } from '../services/queue.js';
-import { canTakeSlot, capacityOn, buildSlots, openStatus } from '../services/schedule.js';
+import { nowInZone } from '../utils/time.js';
+import { queueDecision } from '../services/queue.js';
 import { presentBooking } from '../services/present.js';
+import { presentTicket, attachLive } from '../services/ticketView.js';
+import { stepBackInLine } from '../services/stepBack.js';
 import { notifyQueueTurnUpdates } from '../services/webPush.js';
 import { withDistributedLock, withMemoryLock } from '../utils/lock.js';
 
 const r = Router();
 r.use((req, res, next) => requireAuth('customer')(req, res, next));
 
-const HOLD_MS = 2 * 60 * 1000;
+const SLOT_OFF = 'This shop uses a live queue. Join the line while it is open.';
 
-/** Reserve a time slot for 2 minutes while the customer completes booking. */
+/** Slot holds are turned off. The route stays so older clients get a clear answer. */
 r.post('/hold-slot', validate({ body: holdSlotDto }), async (req, res) => {
-  const { slug, date, slotStart, serviceIds, partySize } = req.valid.body;
-  const shop = await Shop.findOne({ slug, isActive: { $ne: false } }).lean();
-  if (!shop) throw new AppError(404, 'Shop not found', 'not_found');
-  if (!shop.settings.acceptSlots) throw new AppError(409, 'This shop does not take slot bookings.', 'slots_unavailable');
-
-  const picked = serviceIds.map((id) => shop.services.find((s) => String(s._id) === id && s.active)).filter(Boolean);
-  if (picked.length !== serviceIds.length) throw new AppError(400, 'One or more selected services are unavailable', 'bad_service');
-  const durationMin = picked.reduce((a, s) => a + s.durationMin, 0) * partySize;
-
-  const now = nowInZone(shop.timezone);
-  const nowDate = new Date();
-  const expiresAt = new Date(nowDate.getTime() + HOLD_MS);
-
-  const hold = await withDistributedLock([`cust:${req.user._id}`, `shop:${shop._id}:${date}`], async () => {
-    const [dayBookings, activeHolds] = await Promise.all([
-      Booking.find({ shop: shop._id, date, type: 'slot', status: { $in: ['waiting', 'serving', 'done'] } })
-        .select('type status durationMin slotStart')
-        .lean(),
-      SlotHold.find({ shop: shop._id, date, expiresAt: { $gt: nowDate } })
-        .select('customer slotStart durationMin')
-        .lean(),
-    ]);
-
-    if (!canTakeSlot(shop, date, slotStart, durationMin, dayBookings, now, activeHolds, req.user._id)) {
-      throw new AppError(409, 'That time was just taken. Please pick another slot.', 'slot_taken');
-    }
-
-    await SlotHold.deleteMany({ customer: req.user._id, shop: shop._id });
-    return SlotHold.create({
-      shop: shop._id,
-      customer: req.user._id,
-      date,
-      slotStart,
-      durationMin,
-      expiresAt,
-    });
-  });
-
-  res.status(201).json({
-    hold: {
-      id: hold._id,
-      date: hold.date,
-      slotStart: hold.slotStart,
-      durationMin: hold.durationMin,
-      expiresAt: hold.expiresAt,
-      ttlSec: Math.round(HOLD_MS / 1000),
-    },
-  });
+  const shop = await Shop.findOne({ slug: req.valid.body.slug }).select('isActive').lean();
+  if (!shop) throw notFound('Shop not found');
+  if (shop.isActive === false) throw forbidden('This shop is temporarily turned off by administrator.', 'shop_disabled');
+  throw new AppError(409, SLOT_OFF, 'slots_unavailable');
 });
 
 /** Release any active slot holds belonging to the current customer (optionally scoped to one shop). */
@@ -96,6 +53,7 @@ r.post('/', validate({ body: createBookingDto }), async (req, res) => {
   const shop = await Shop.findOne({ slug }).lean();
   if (!shop) throw notFound('Shop not found');
   if (shop.isActive === false) throw forbidden('This shop is temporarily turned off by administrator.', 'shop_disabled');
+  if (type === 'slot') throw new AppError(409, SLOT_OFF, 'slots_unavailable');
 
   const chosen = shop.services.filter((s) => s.active && serviceIds.includes(String(s._id)));
   if (chosen.length !== new Set(serviceIds).size) throw badRequest('One of the services is not available', 'bad_service');
@@ -122,19 +80,8 @@ r.post('/', validate({ body: createBookingDto }), async (req, res) => {
       .select('type status durationMin startedAt token slotStart')
       .lean();
 
-    if (type === 'queue') {
-      const d = queueDecision(shop, dayBookings.filter((b) => b.status !== 'done'), durationMin, now);
-      if (!d.ok) throw new AppError(409, d.reason, 'queue_unavailable');
-    } else {
-      if (!shop.settings.acceptSlots) throw new AppError(409, 'This shop does not take slot bookings.', 'slots_unavailable');
-      const activeHolds = await SlotHold.find({ shop: shop._id, date, expiresAt: { $gt: new Date() } })
-        .select('customer slotStart durationMin')
-        .lean();
-      if (!canTakeSlot(shop, date, slotStart, durationMin, dayBookings, now, activeHolds, req.user._id)) {
-        throw new AppError(409, 'That time was just taken or your reservation expired. Please pick another slot.', 'slot_taken');
-      }
-      await SlotHold.deleteMany({ customer: req.user._id, shop: shop._id });
-    }
+    const d = queueDecision(shop, dayBookings.filter((b) => b.status !== 'done'), durationMin, now);
+    if (!d.ok) throw new AppError(409, d.reason, 'queue_unavailable');
 
     const token = await nextToken(shop._id, date);
     return Booking.create({
@@ -170,38 +117,13 @@ r.get('/mine', validate({ query: mineQuery }), async (req, res) => {
     Booking.find(filter).sort({ date: scope === 'active' ? 1 : -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate('shop', 'name slug area city').lean(),
     Booking.countDocuments(filter),
   ]);
-  res.json({
-    total,
-    bookings: rows.map((b) => presentBooking(b, { shop: b.shop ? { name: b.shop.name, slug: b.shop.slug, area: b.shop.area, city: b.shop.city } : null })),
-  });
+  res.json({ total, bookings: await attachLive(rows) });
 });
-
-async function hydrateBooking(b, shop) {
-  let live = null;
-  if (b.type === 'queue' && ['waiting', 'serving'].includes(b.status)) {
-    const todays = await Booking.find({ shop: shop._id, date: b.date, type: 'queue', status: { $in: ['waiting', 'serving'] } })
-      .select('type status durationMin startedAt token queueOrder steppedBackCount')
-      .lean();
-    live = positionOf(b, { settings: shop.settings, _cap: capacityOn(shop, b.date) }, todays);
-    const nowServing = todays.filter((x) => x.status === 'serving').map((x) => x.token);
-    live = { ...live, nowServing };
-  }
-  const st = openStatus(shop);
-  return presentBooking(b, {
-    live,
-    shop: { name: shop.name, slug: shop.slug, phone: shop.phone, address: shop.address, area: shop.area, city: shop.city },
-    graceMin: shop.settings.graceMin,
-    delay: shop.settings.delayMin ? { min: shop.settings.delayMin, note: shop.settings.delayNote } : null,
-    shopState: st.state,
-  });
-}
 
 r.get('/:id', validate({ params: idParam }), async (req, res) => {
   const b = await Booking.findById(req.valid.params.id).lean();
   if (!b || String(b.customer) !== String(req.user._id)) throw notFound('Booking not found');
-  const shop = await Shop.findById(b.shop).lean();
-  if (!shop) throw notFound('Shop not found');
-  res.json({ booking: await hydrateBooking(b, shop) });
+  res.json({ booking: await presentTicket(b) });
 });
 
 r.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
@@ -223,39 +145,9 @@ r.post('/:id/cancel', validate({ params: idParam }), async (req, res) => {
 });
 
 r.post('/:id/step-back', validate({ params: idParam }), async (req, res) => {
-  const target = await Booking.findById(req.valid.params.id).select('shop date customer type').lean();
+  const target = await Booking.findById(req.valid.params.id).select('customer').lean();
   if (!target || String(target.customer) !== String(req.user._id)) throw notFound('Booking not found');
-  if (target.type !== 'queue') throw badRequest('Only live queue bookings can step back.');
-
-  const shop = await Shop.findById(target.shop).lean();
-  if (!shop) throw notFound('Shop not found');
-
-  await withDistributedLock(`shop:${target.shop}:${target.date}`, async () => {
-    const waiting = await Booking.find({ shop: target.shop, date: target.date, type: 'queue', status: 'waiting' });
-    const orderOf = (x) => x.queueOrder ?? x.token * 100;
-    waiting.sort((a, b) => orderOf(a) - orderOf(b) || a.token - b.token);
-
-    const idx = waiting.findIndex((w) => String(w._id) === String(target._id));
-    if (idx < 0) throw conflict('This booking can no longer step back.');
-    const me = waiting[idx];
-    if ((me.steppedBackCount || 0) >= 2) throw conflict('You can step back at most twice per booking.');
-    const next = waiting[idx + 1];
-    if (!next) throw conflict('Nobody is waiting behind you right now.');
-
-    const myOrder = orderOf(me);
-    const nextOrder = orderOf(next);
-    next.queueOrder = myOrder;
-    me.queueOrder = nextOrder > myOrder ? nextOrder : myOrder + 100;
-    me.steppedBackCount = (me.steppedBackCount || 0) + 1;
-    // Only reset next-turn notification if moving behind the first 2 waiting spots.
-    if (idx + 1 > 1) me.notifiedNext = false;
-
-    await Promise.all([next.save(), me.save()]);
-  });
-
-  notifyQueueTurnUpdates(shop, target.date).catch(() => {});
-  const updated = await Booking.findById(target._id).lean();
-  res.json({ booking: await hydrateBooking(updated, shop) });
+  res.json({ booking: await stepBackInLine(req.valid.params.id) });
 });
 
 r.post('/:id/push', validate({ params: idParam, body: pushSubscriptionDto }), async (req, res) => {

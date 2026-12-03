@@ -16,7 +16,7 @@ export async function presentShop(shop, { withQueue = true } = {}) {
       .select('type status durationMin startedAt token')
       .lean();
     const est = estimateQueue(shop, todays, now);
-    queue = { ahead: est.ahead, waitMin: est.waitMin, accepting: shop.settings.acceptQueue && !shop.settings.queuePaused, paused: shop.settings.queuePaused, delayMin: shop.settings.delayMin, delayNote: shop.settings.delayNote };
+    queue = { ahead: est.ahead, waitMin: est.waitMin, accepting: !shop.settings.queuePaused, paused: shop.settings.queuePaused, delayMin: shop.settings.delayMin, delayNote: shop.settings.delayNote };
   }
   return {
     id: String(shop._id),
@@ -33,7 +33,7 @@ export async function presentShop(shop, { withQueue = true } = {}) {
     images: shop.images || [],
     rating: { avg: Math.round(shop.ratingAvg * 10) / 10, count: shop.ratingCount },
     services: (shop.services || []).filter((s) => s.active).map(publicService),
-    settings: { acceptQueue: shop.settings.acceptQueue, acceptSlots: shop.settings.acceptSlots, slotIntervalMin: shop.settings.slotIntervalMin, advanceDays: shop.settings.advanceDays },
+    settings: { acceptQueue: true, acceptSlots: false, slotIntervalMin: shop.settings.slotIntervalMin, advanceDays: shop.settings.advanceDays },
     today: {
       date: now.date,
       state: status.state,
@@ -59,6 +59,7 @@ export const presentBooking = (b, extra = {}) => ({
   durationMin: b.durationMin,
   partySize: b.partySize || 1,
   forName: b.forName || '',
+  cancelReason: b.cancelReason || '',
   steppedBackCount: b.steppedBackCount || 0,
   hasPush: (b.pushSubscriptions || []).length > 0,
   status: b.status,

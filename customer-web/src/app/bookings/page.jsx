@@ -42,7 +42,7 @@ function List() {
       {!rows && <TicketCardSkeleton count={3} />}
       {rows && rows.length === 0 && (
         <Empty icon={<Ticket />} title={scope === 'active' ? 'Nothing booked' : 'No history yet'} action={scope === 'active' ? <Link href="/explore" className="btn">Find a shop</Link> : null}>
-          {scope === 'active' ? 'Join a queue or book a slot and it will show up here.' : 'Completed visits appear here.'}
+          {scope === 'active' ? 'Join a queue and it will show up here.' : 'Completed visits appear here.'}
         </Empty>
       )}
       {rows && rows.length > 0 && (

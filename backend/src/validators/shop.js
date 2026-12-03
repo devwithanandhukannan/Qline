@@ -66,6 +66,7 @@ export const settingsDto = z
     maxQueue: z.number().int().min(1).max(200),
     graceMin: z.number().int().min(1).max(60),
     advanceDays: z.number().int().min(0).max(60),
+    chairs: z.number().int().min(1).max(20),
     enableTvScreen: z.boolean(),
   })
   .partial()
@@ -96,6 +97,7 @@ export const overrideDto = z
 
 export const overrideParam = z.object({ date: dateStr }).strict();
 
+export const pinDto = z.object({ pin: z.string().regex(/^\d{4}$/, 'Use a 4 digit PIN') }).strict();
 export const pauseDto = z.object({ paused: z.boolean() }).strict();
 export const delayDto = z.object({ delayMin: z.number().int().min(0).max(240), note: text(140).default('') }).strict();
 

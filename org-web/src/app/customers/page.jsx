@@ -80,7 +80,7 @@ function Customers() {
             <div className="grid three keep">
               <div className="kpi stat"><b>{open.visits}</b><span>Visits</span></div>
               <div className="kpi stat"><b>{open.noShows}</b><span>No-shows</span></div>
-              <div className="kpi stat"><b>{money(open.spent).replace('Free', '₹0')}</b><span>Spent</span></div>
+              <div className="kpi stat"><b>{money(open.spent).replace('Free', '₹0')}</b><span>Service value</span></div>
             </div>
             <div className="list">
               <div className="item"><span className="muted grow">First visit</span><b>{longDate(open.firstDate)}</b></div>

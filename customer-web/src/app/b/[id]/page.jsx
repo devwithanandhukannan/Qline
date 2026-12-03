@@ -9,6 +9,7 @@ import { Bell, Check, ChevronLeft, Clock, Phone, Pin, Users, X } from '@/compone
 import TicketPass from '@/components/TicketPass';
 import ConfettiBlaster from '@/components/ConfettiBlaster';
 import { api } from '@/lib/api';
+import { guestKey, ticketHeaders } from '@/lib/tickets';
 import { dayLabel, mins, time12 } from '@/lib/format';
 
 function urlBase64ToUint8Array(base64) {
@@ -36,6 +37,10 @@ const isIosBrowser = () =>
 function Ticket() {
   const { id } = useParams();
   const router = useRouter();
+  const guest = !!guestKey(id);
+  const headers = guest ? ticketHeaders(id) : undefined;
+  const base = guest ? `/tickets/${id}` : `/bookings/${id}`;
+  const call = (suffix, opts = {}) => api(`${base}${suffix}`, { ...opts, headers });
   const confirm = useConfirm();
   const toast = useToast();
   const [b, setB] = useState(null);
@@ -68,7 +73,7 @@ function Ticket() {
 
   const load = useCallback(async () => {
     try {
-      const r = await api(`/bookings/${id}`);
+      const r = await call('');
       setB(r.booking);
       if (r.booking?.hasPush && !pushSynced.current) {
         pushSynced.current = true;
@@ -78,7 +83,7 @@ function Ticket() {
     } catch (e) {
       if (e.status === 404) setGone(true);
     }
-  }, [id]);
+  }, [id, headers, base]);
 
   useEffect(() => {
     load();
@@ -114,7 +119,7 @@ function Ticket() {
       try {
         const reg = await navigator.serviceWorker?.getRegistration?.('/sw.js');
         const sub = await reg?.pushManager?.getSubscription?.();
-        await api(`/bookings/${id}/push`, { method: 'DELETE', body: sub ? { endpoint: sub.endpoint } : {} });
+        await call('/push', { method: 'DELETE', body: sub ? { endpoint: sub.endpoint } : {} });
       } catch {
         // Best-effort cleanup; local alert toggle is already off.
       }
@@ -164,7 +169,7 @@ function Ticket() {
             applicationServerKey: serverKey,
           });
         }
-        await api(`/bookings/${id}/push`, { method: 'POST', body: sub.toJSON() });
+        await call('/push', { method: 'POST', body: sub.toJSON() });
         pushSynced.current = true;
         setPushSubscribed(true);
         setNotify(true);
@@ -179,7 +184,7 @@ function Ticket() {
     setPushSubscribed(false);
     setNotify(true);
     toast.show('We will alert you when you are next, while this page is open');
-  }, [id, toast]);
+  }, [id, toast, headers, base]);
 
   useEffect(() => {
     if (!b || b.status !== 'waiting' || b.hasPush || autoTried.current) return;
@@ -201,7 +206,7 @@ function Ticket() {
     if (!ok) return;
     setSteppingBack(true);
     try {
-      const r = await api(`/bookings/${id}/step-back`, { method: 'POST', body: {} });
+      const r = await call('/step-back', { method: 'POST', body: {} });
       setB(r.booking);
       toast.show('Moved 1 spot back without losing your token');
     } catch (e) {
@@ -222,7 +227,7 @@ function Ticket() {
     if (!ok) return;
     setCancelling(true);
     try {
-      await api(`/bookings/${id}/cancel`, { method: 'POST', body: {} });
+      await call('/cancel', { method: 'POST', body: {} });
       setJustCancelled(true);
       navigator.vibrate?.([35, 30, 70]);
       window.scrollTo?.({ top: 0, behavior: 'smooth' });
@@ -248,7 +253,7 @@ function Ticket() {
     }
   }
 
-  if (gone) return <Empty title="Booking not found" action={<Link href="/bookings" className="btn">My bookings</Link>} />;
+  if (gone) return <Empty title="Booking not found" action={<Link href={guest ? '/explore' : '/bookings'} className="btn">{guest ? 'Find a shop' : 'My bookings'}</Link>} />;
   if (!b) return <TicketPassSkeleton />;
 
   const active = b.status === 'waiting' || b.status === 'serving';
@@ -260,7 +265,7 @@ function Ticket() {
       {showConfetti && <ConfettiBlaster onComplete={() => setShowConfetti(false)} />}
       <div className="stack enter">
         <div className="row" style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
-          <button className="btn icon ghost" onClick={() => router.push('/bookings')} aria-label="Back"><ChevronLeft /></button>
+          <button className="btn icon ghost" onClick={() => router.push(guest ? (b.shop?.slug ? `/s/${b.shop.slug}` : '/explore') : '/bookings')} aria-label="Back"><ChevronLeft /></button>
           <div className="grow">
             <h2>{b.shop.name}</h2>
             <p className="small muted">{[b.shop.area, b.shop.city].filter(Boolean).join(', ')}</p>
@@ -269,6 +274,10 @@ function Ticket() {
 
         {/* The New Physical / Tactile Ticket Pass */}
         <TicketPass booking={b} justCancelled={justCancelled} />
+
+        {b.status === 'cancelled' && b.cancelReason && (
+          <p className="center" role="status" style={{ maxWidth: 440, margin: '0 auto' }}>{b.cancelReason}</p>
+        )}
 
         {active && b.delay && (
           <div className="card row" role="status" style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
@@ -309,7 +318,7 @@ function Ticket() {
         )}
       </div>
 
-      {b.status === 'done' && !b.reviewed && (
+      {b.status === 'done' && !b.reviewed && !guest && (
         <section className="card stack enter" style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
           <div className="center stack-sm"><h3>How was your visit?</h3><p className="small muted">Your feedback helps others choose and helps the shop improve.</p></div>
           <StarInput value={stars} onChange={setStars} />
@@ -350,9 +359,14 @@ function Ticket() {
 }
 
 export default function TicketPage() {
+  const { id } = useParams();
+  const [guest, setGuest] = useState(null);
+  useEffect(() => { setGuest(!!guestKey(id)); }, [id]);
   return (
     <Shell>
-      <LoginGate reason="Sign in to see your booking" fallback={<TicketPassSkeleton />}><Ticket /></LoginGate>
+      {guest === null ? <TicketPassSkeleton /> : guest ? <Ticket /> : (
+        <LoginGate reason="Sign in to see your booking" fallback={<TicketPassSkeleton />}><Ticket /></LoginGate>
+      )}
     </Shell>
   );
 }

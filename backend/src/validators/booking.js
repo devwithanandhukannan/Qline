@@ -79,3 +79,14 @@ export const holdSlotDto = z
   .strict();
 
 export const reviewsQuery = z.object({ page, limit }).strict();
+
+export const joinQueueDto = z
+  .object({
+    slug: z.string().regex(/^[a-z0-9-]{3,80}$/),
+    serviceIds: z.array(objectId).min(1).max(6),
+    name: z.string().trim().min(2, 'Enter your name').max(80),
+    phone: z.union([z.string().trim().regex(/^[0-9+\-\s]{7,20}$/, 'Enter a valid phone number'), z.literal('')]).default(''),
+  })
+  .strict();
+
+export const ticketKeyHeader = z.string().min(20).max(200);

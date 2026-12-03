@@ -8,8 +8,8 @@ Queue and booking for local shops (barbers, salons, cafes). Free to run.
 | `customer-web/` | Customer PWA + landing page (Next.js) | Vercel Hobby |
 | `org-web/` | Shop-owner PWA + landing page (Next.js) | Vercel Hobby |
 
-Customers scan a QR code or search for a shop, join the live queue or book a slot, watch their turn, and rate the visit.
-Owners set hours, staff time off and per-day overrides, run the live queue, and see calendar, reports and graphs.
+Customers scan a QR code or search for a shop, join the live queue with their name, watch their turn, and rate the visit.
+Owners set hours and how many chairs they have, run today's queue, and can lock the counter with a PIN.
 
 ## How it fits together
 
@@ -93,4 +93,5 @@ Secrets live only in `.env` files or the host dashboards. Nothing secret is in t
 
 - Shop hours are interpreted in the shop's time zone (`DEFAULT_TIMEZONE`, default `Asia/Kolkata`).
 - Vercel's free Hobby plan is for personal, non-commercial use. If you plan to charge shops, check Vercel's terms or host the two Next.js apps elsewhere.
-- Web push is not included: the "alert me when I'm next" switch works while the ticket page is open.
+- Web push is included on the ticket page, so a customer can be told when they are next.
+- The product is a live queue. Time slots, staff days off and TV ads are not part of the shop flow.

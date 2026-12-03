@@ -1,23 +1,37 @@
 import { openStatus } from './schedule.js';
+import { minToHHMM } from '../utils/time.js';
+
+export function remainingMin(b) {
+  if (b.status === 'serving' && b.startedAt) {
+    const elapsed = Math.max(0, Math.floor((Date.now() - new Date(b.startedAt).getTime()) / 60000));
+    return Math.max(2, (b.durationMin || 0) - elapsed);
+  }
+  return b.durationMin || 0;
+}
+
+// People already in the chair (any booking) plus everyone waiting in today's queue.
+// A leftover appointment is counted too, so the wait is not shorter than the real line.
+function lineLoad(todays) {
+  let work = 0;
+  let ahead = 0;
+  for (const b of todays) {
+    const inChair = b.status === 'serving';
+    const waitingTurn = b.status === 'waiting' && (b.type === 'queue' || b.type === 'slot');
+    if (!inChair && !waitingTurn) continue;
+    work += inChair ? remainingMin(b) : b.durationMin || 0;
+    ahead += 1;
+  }
+  return { work, ahead };
+}
 
 // Waiting time for a NEW person joining the live queue.
-// work remaining = what is being served now + everyone already waiting, split over the working barbers.
 export function estimateQueue(shop, todays, now) {
   const status = openStatus(shop, now);
   const cap = status.capacity || 1;
-  const live = todays.filter((b) => b.type === 'queue' && ['waiting', 'serving'].includes(b.status));
-  let work = 0;
-  for (const b of live) {
-    if (b.status === 'serving' && b.startedAt) {
-      const elapsed = Math.max(0, Math.floor((Date.now() - new Date(b.startedAt).getTime()) / 60000));
-      work += Math.max(2, b.durationMin - elapsed);
-    } else {
-      work += b.durationMin;
-    }
-  }
+  const { work, ahead } = lineLoad(todays);
   const delay = shop.settings.delayMin || 0;
   const waitMin = Math.ceil(work / cap) + delay;
-  return { ahead: live.length, waitMin, capacity: cap, status };
+  return { ahead, waitMin, capacity: cap, status };
 }
 
 // Can a new queue member still be finished before closing?
@@ -25,13 +39,15 @@ export function queueDecision(shop, todays, durationMin, now) {
   const { settings } = shop;
   const est = estimateQueue(shop, todays, now);
   if (est.status.state !== 'open') {
-    return { ok: false, reason: est.status.state === 'later' ? 'The shop has not opened yet.' : 'The shop is closed right now.', ...est };
+    const until = est.status.state === 'later' && est.status.opensAtMin != null
+      ? `The shop is closed until ${minToHHMM(est.status.opensAtMin)}. You can join the queue once it opens.`
+      : 'The shop is closed right now.';
+    return { ok: false, reason: until, ...est };
   }
-  if (!settings.acceptQueue) return { ok: false, reason: 'This shop is not taking queue entries. Please book a slot.', ...est };
   if (settings.queuePaused) return { ok: false, reason: 'The queue is paused by the shop for a moment.', ...est };
   if (est.ahead >= settings.maxQueue) return { ok: false, reason: 'The queue is full for today.', ...est };
   if (now.minutes + est.waitMin + durationMin > est.status.closesAt) {
-    return { ok: false, reason: 'The queue has reached closing time for today. Try a slot on another day.', ...est };
+    return { ok: false, reason: 'The queue has reached closing time for today. Please come back when the shop is open.', ...est };
   }
   return { ok: true, ...est };
 }
@@ -40,23 +56,22 @@ export function queueDecision(shop, todays, durationMin, now) {
 export function positionOf(booking, shop, todays) {
   if (booking.status !== 'waiting' && booking.status !== 'serving') return null;
   const cap = Math.max(1, shop._cap ?? 1);
+  if (booking.status === 'serving') return { ahead: 0, etaMin: 0, canStepBack: false };
   const orderOf = (x) => x.queueOrder ?? x.token * 100;
-  const live = todays
-    .filter((b) => b.type === 'queue' && ['waiting', 'serving'].includes(b.status))
+  const waiting = todays
+    .filter((b) => b.type === 'queue' && b.status === 'waiting')
     .sort((a, b) => orderOf(a) - orderOf(b) || a.token - b.token);
-  const idx = live.findIndex((b) => String(b._id) === String(booking._id));
+  const idx = waiting.findIndex((b) => String(b._id) === String(booking._id));
   if (idx < 0) return null;
   let work = 0;
-  for (const b of live.slice(0, idx)) {
-    if (b.status === 'serving' && b.startedAt) {
-      const elapsed = Math.max(0, Math.floor((Date.now() - new Date(b.startedAt).getTime()) / 60000));
-      work += Math.max(2, b.durationMin - elapsed);
-    } else work += b.durationMin;
-  }
-  const hasWaitingBehind = live.slice(idx + 1).some((b) => b.status === 'waiting');
+  for (const b of todays) if (b.status === 'serving') work += remainingMin(b);
+  for (const b of waiting.slice(0, idx)) work += b.durationMin || 0;
+  for (const b of todays) if (b.type === 'slot' && b.status === 'waiting') work += b.durationMin || 0;
+  const servingCount = todays.filter((b) => b.status === 'serving').length;
+  const slotWaiting = todays.filter((b) => b.type === 'slot' && b.status === 'waiting').length;
   return {
-    ahead: idx,
-    etaMin: booking.status === 'serving' ? 0 : Math.ceil(work / cap) + (shop.settings.delayMin || 0),
-    canStepBack: booking.status === 'waiting' && (booking.steppedBackCount || 0) < 2 && hasWaitingBehind,
+    ahead: idx + servingCount + slotWaiting,
+    etaMin: Math.ceil(work / cap) + (shop.settings.delayMin || 0),
+    canStepBack: (booking.steppedBackCount || 0) < 2 && idx < waiting.length - 1,
   };
 }

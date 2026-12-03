@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Logo, Home, Calendar, Chart, Users, Settings } from './icons';
+import { Logo, Home, Calendar, Users, Settings } from './icons';
 import { cx, useScrolled } from './ui';
 import { DashboardSkeleton } from './Skeletons';
 
@@ -14,7 +14,6 @@ export const useShop = () => useContext(ShopCtx);
 const TABS = [
   { href: '/dashboard', label: 'Today', Icon: Home },
   { href: '/calendar', label: 'Calendar', Icon: Calendar },
-  { href: '/reports', label: 'Reports', Icon: Chart },
   { href: '/customers', label: 'Customers', Icon: Users },
   { href: '/settings', label: 'Settings', Icon: Settings },
 ];

@@ -4,9 +4,9 @@ import { useAuth } from '@/lib/auth';
 import { useReveal, useScrolled, cx } from '@/components/ui';
 
 const CARDS = [
-  ['t1', 'Hours and days off', 'Weekly hours, split shifts, holidays and staff time off. Override any single day.'],
-  ['t2', 'Queue and slots', 'Set the maximum queue, service times and slot length. Pause the line when you need a breather.'],
-  ['t3', 'Reports and graphs', 'See visits per day, new customers, busiest hours and ratings in one calm view.'],
+  ['t1', 'Hours and days off', 'Weekly hours, split shifts and a day you need to close. The queue stops when you close.'],
+  ['t2', 'Today’s queue', 'See who is waiting, start a chair, add a walk-in, and pause when you need a breather.'],
+  ['t3', 'A counter PIN', 'Leave the phone on the counter. A 4 digit PIN stops anyone else from tapping Start.'],
 ];
 const STEPS = [
   ['Create your shop', 'Name, area, services and prices.'],
@@ -16,7 +16,7 @@ const STEPS = [
 const FAQ = [
   ['Is it free for shops?', 'Yes. Qline is built to run free for small shops.'],
   ['Do my customers need an app?', 'No. They scan the QR and it opens in their browser.'],
-  ['Can I close for a day or a staff holiday?', 'Yes. Add a day off, a staff time off, or override a single date.'],
+  ['Can I close for a day?', 'Yes. Close a single date. People still waiting are told on their ticket.'],
 ];
 
 export default function Landing() {
@@ -39,7 +39,7 @@ export default function Landing() {
       <main className="lp">
         <section className="lp-hero">
           <h1 className="enter">Run your queue.<br />Not your stress.</h1>
-          <p className="lede enter">A free queue and booking system for barbers, salons and cafes. Set your hours once, put a QR code on the wall, and let customers line up on their phones.</p>
+          <p className="lede enter">A free queue for barbers, salons and cafes. Set your hours once, put a QR code on the wall, and let customers line up on their phones.</p>
           <div className="lp-cta enter"><Link href={cta.href} className="btn">{cta.label}</Link><a href="#how" className="btn secondary">See how it works</a></div>
           <div className="lp-stage enter">
             <img

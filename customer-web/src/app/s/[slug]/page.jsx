@@ -4,25 +4,21 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { TopBar } from '@/components/Shell';
 import BookingSheet from '@/components/BookingSheet';
-import OtpLogin from '@/components/OtpLogin';
 import { statusLine, categoryIcon } from '@/components/ShopCard';
-import { Button, Empty, Sheet, Skeleton, Stars, cx } from '@/components/ui';
+import { Button, Empty, Skeleton, Stars, cx } from '@/components/ui';
 import { ShopDetailSkeleton } from '@/components/Skeletons';
 import { ChevronLeft, Check, Phone, Pin, Share, ExternalLink } from '@/components/icons';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import { ago, mins, money, time12 } from '@/lib/format';
 
 export default function ShopPage() {
   const { slug } = useParams();
   const router = useRouter();
-  const { user, ready } = useAuth();
   const [shop, setShop] = useState(null);
   const [missing, setMissing] = useState(false);
   const [picked, setPicked] = useState([]);
   const [reviews, setReviews] = useState(null);
-  const [sheet, setSheet] = useState(null); // 'queue' | 'slot'
-  const [login, setLogin] = useState(null); // mode to continue with after sign in
+  const [sheet, setSheet] = useState(false);
   const [expandedImgIdx, setExpandedImgIdx] = useState(null);
 
   useEffect(() => {
@@ -58,9 +54,8 @@ export default function ShopPage() {
 
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
-  function start(mode) {
-    if (!user) return setLogin(mode);
-    setSheet(mode);
+  function start() {
+    setSheet(true);
   }
 
   async function share() {
@@ -99,7 +94,8 @@ export default function ShopPage() {
   const st = statusLine(shop);
   const total = shop.services.filter((s) => picked.includes(s.id)).reduce((a, s) => a + s.price, 0);
   const wait = shop.queue ? (shop.queue.ahead === 0 ? 'no wait' : `~${mins(shop.queue.waitMin)}`) : null;
-  const queueOk = shop.settings.acceptQueue && shop.today.state === 'open' && shop.queue && shop.queue.accepting;
+  const queueOk = shop.today.state === 'open' && shop.queue && shop.queue.accepting;
+  const openLater = shop.today.state === 'later' && shop.today.opensAt ? `Opens at ${time12(shop.today.opensAt)}` : null;
   const mapQ =
     shop.lat != null && shop.lng != null
       ? `${shop.lat},${shop.lng}`
@@ -183,14 +179,14 @@ export default function ShopPage() {
           <div className="row between">
             <span className="row" style={{ gap: 8, fontWeight: 600 }}>
               <span className={cx('dot', st.tone, st.tone === 'ok' && 'pulse')} />
-              {shop.today.state === 'open' ? 'Open now' : shop.today.state === 'later' ? 'Opens later' : 'Closed'}
+              {shop.today.state === 'open' ? 'Open now' : openLater || 'Closed'}
             </span>
             <span className="small muted">
               {shop.today.hours.length > 0 ? shop.today.hours.map((h) => `${time12(h.start)} to ${time12(h.end)}`).join(' · ') : shop.today.note}
             </span>
           </div>
           {shop.today.note && shop.today.hours.length > 0 && <p className="small">{shop.today.note}</p>}
-          {shop.queue && shop.settings.acceptQueue && (
+          {shop.queue && (
             <div className="row between" style={{ marginTop: 6 }}>
               <div className="stat"><b>{shop.queue.ahead}</b><span>in queue</span></div>
               <div className="stat" style={{ textAlign: 'right' }}><b>{shop.queue.ahead === 0 ? '0' : mins(shop.queue.waitMin)}</b><span>{shop.queue.ahead === 0 ? 'minutes wait' : 'estimated wait'}</span></div>
@@ -295,33 +291,14 @@ export default function ShopPage() {
             <span className="num">{total ? money(total) : ''}</span>
           </div>
           <div className="row" style={{ gap: 10 }}>
-            {shop.settings.acceptQueue && (
-              <Button className="grow" disabled={!picked.length || !queueOk} onClick={() => start('queue')}>
-                {queueOk ? `Join queue${wait ? ` · ${wait}` : ''}` : shop.today.state === 'open' ? 'Queue unavailable' : 'Queue closed'}
-              </Button>
-            )}
-            {shop.settings.acceptSlots && (
-              <Button className="grow" variant={shop.settings.acceptQueue ? 'secondary' : undefined} disabled={!picked.length} onClick={() => start('slot')}>
-                Pick a slot
-              </Button>
-            )}
+            <Button className="grow" disabled={!picked.length || !queueOk} onClick={start}>
+              {queueOk ? `Join queue${wait ? ` · ${wait}` : ''}` : openLater || (shop.today.state === 'open' ? 'Queue paused' : 'Queue closed')}
+            </Button>
           </div>
         </div>
       </div>
 
-      <BookingSheet open={!!sheet} onClose={() => setSheet(null)} shop={shop} serviceIds={picked} initialMode={sheet || 'queue'} />
-
-      <Sheet open={!!login} onClose={() => setLogin(null)} title="Almost there">
-        <OtpLogin
-          title="Sign in to book"
-          subtitle="One quick step. We will email you a code, no password needed."
-          onDone={() => {
-            const m = login;
-            setLogin(null);
-            setTimeout(() => setSheet(m), 280);
-          }}
-        />
-      </Sheet>
+      <BookingSheet open={sheet} onClose={() => setSheet(false)} shop={shop} serviceIds={picked} />
 
       {expandedImgIdx !== null && shop?.images?.[expandedImgIdx] && (
         <div

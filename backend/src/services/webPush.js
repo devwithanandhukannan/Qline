@@ -90,7 +90,7 @@ export async function notifyBookingStatus(shop, booking, action) {
   if (action === 'cancel') {
     await deliverToBooking(booking, {
       title: `Booking cancelled at ${shop.name}`,
-      body: `Token #${booking.token} was cancelled by the shop.`,
+      body: booking.cancelReason || `Token #${booking.token} was cancelled by the shop.`,
       url,
       tag: `qline-cancel-${booking._id}`,
     });
@@ -152,7 +152,9 @@ export async function notifyQueueTurnUpdates(shop, date) {
     .select('_id token queueOrder')
     .lean();
   allWaiting.sort((a, b) => (a.queueOrder ?? a.token * 100) - (b.queueOrder ?? b.token * 100) || a.token - b.token);
-  const rankMap = new Map(allWaiting.map((w, idx) => [String(w._id), idx]));
+  const servingCount = await Booking.countDocuments({ shop: shop._id, date, status: 'serving' });
+  const slotWaiting = await Booking.countDocuments({ shop: shop._id, date, type: 'slot', status: 'waiting' });
+  const rankMap = new Map(allWaiting.map((w, idx) => [String(w._id), idx + servingCount + slotWaiting]));
 
   const baseUrl = env.CUSTOMER_APP_URL ? env.CUSTOMER_APP_URL.replace(/\/$/, '') : '';
 

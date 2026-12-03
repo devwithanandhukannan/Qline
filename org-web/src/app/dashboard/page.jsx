@@ -11,7 +11,7 @@ import { mins, time12 } from '@/lib/format';
 
 const STATUS_TEXT = { waiting: 'Waiting', serving: 'In the chair', done: 'Done', no_show: 'No-show', cancelled: 'Cancelled' };
 
-function Row({ b, onAction, busy }) {
+function Row({ b, onAction, busy, locked }) {
   const live = b.status === 'waiting' || b.status === 'serving';
   return (
     <div className={cx('qrow', b.status === 'serving' && 'serving')}>
@@ -32,7 +32,8 @@ function Row({ b, onAction, busy }) {
             <Phone width="14" height="14" /> {b.phone}
           </a>
         )}
-        {live && (
+        {live && locked && <p className="small muted">Unlock the counter to change this token.</p>}
+        {live && !locked && (
           <div className="qactions">
             {b.status === 'waiting' && (
               <Button size="sm" onClick={() => onAction(b, 'start')} loading={busy === b.id + 'start'}><Play width="14" height="14" /> Start</Button>
@@ -57,6 +58,9 @@ function Dashboard() {
   const params = useSearchParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
+  const [pin, setPin] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
   const [busy, setBusy] = useState('');
   const [walkin, setWalkin] = useState(false);
   const [late, setLate] = useState(false);
@@ -67,8 +71,10 @@ function Dashboard() {
     try {
       setData(await api('/org/queue'));
       setError('');
+      setStale(false);
     } catch (e) {
       setError(e.message);
+      setStale(true);
     }
   }, []);
 
@@ -116,6 +122,21 @@ function Dashboard() {
     }
   }
 
+  async function unlock(e) {
+    e.preventDefault();
+    setPinBusy(true);
+    try {
+      await api('/org/counter/unlock', { method: 'POST', body: { pin } });
+      setPin('');
+      toast.show('Counter unlocked');
+      await load();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
   async function clearDelay() {
     try {
       await api('/org/queue/delay', { method: 'POST', body: { delayMin: 0, note: '' } });
@@ -138,13 +159,14 @@ function Dashboard() {
     return <DashboardSkeleton />;
   }
 
-  const { status, settings, summary, bookings } = data;
+  const { status, settings, summary, bookings, counterLocked } = data;
+  const locked = !!counterLocked;
   const orderOf = (x) => x.queueOrder ?? x.token * 100;
   const live = bookings
     .filter((b) => b.status === 'serving' || b.status === 'waiting')
     .sort((a, b) => (a.status === b.status ? orderOf(a) - orderOf(b) || a.token - b.token : a.status === 'serving' ? -1 : 1));
   const past = bookings.filter((b) => !['serving', 'waiting'].includes(b.status)).sort((a, b) => b.token - a.token);
-  const stateText = status.state === 'open' ? `Open until ${time12(status.closesAt)}` : status.state === 'later' ? 'Opens later today' : status.note || 'Closed today';
+  const stateText = status.state === 'open' ? `Open until ${time12(status.closesAt)}` : status.state === 'later' ? (status.opensAt ? `Opens at ${time12(status.opensAt)}` : 'Opens later today') : status.note || 'Closed today';
 
   return (
     <div className="stack-lg">
@@ -158,10 +180,23 @@ function Dashboard() {
             </div>
           </div>
           <div className="row wrap mob-actions">
-            <Button variant="secondary" onClick={() => setLate(true)}><Clock width="18" height="18" /> Running late</Button>
-            <Button onClick={() => setWalkin(true)}><Plus width="18" height="18" /> Add walk-in</Button>
+            <Button variant="secondary" onClick={() => (locked ? toast.error('Enter the counter PIN first.') : setLate(true))}><Clock width="18" height="18" /> Running late</Button>
+            <Button onClick={() => (locked ? toast.error('Enter the counter PIN first.') : setWalkin(true))}><Plus width="18" height="18" /> Add walk-in</Button>
           </div>
         </div>
+
+        {stale && (
+          <p className="small" role="status">Could not refresh. This is the line from the last update.</p>
+        )}
+
+        {locked && (
+          <form className="card stack enter" onSubmit={unlock}>
+            <b>Counter PIN</b>
+            <p className="small muted">Enter the 4 digit PIN to change the line. This phone stays unlocked for 12 hours.</p>
+            <Input label="PIN" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+            <Button type="submit" loading={pinBusy} disabled={pin.length !== 4}>Unlock</Button>
+          </form>
+        )}
 
         {shop && shop.isActive === false && (
           <div className="card row between enter" role="alert" style={{ background: 'color-mix(in srgb, var(--bad) 14%, var(--bg-2))' }}>
@@ -195,7 +230,7 @@ function Dashboard() {
               <b>Accepting queue</b>
               <div className="small muted">Turn off to stop new people from joining for a while.</div>
             </div>
-            <Switch checked={!settings.queuePaused} onChange={(v) => togglePause(!v)} label="Accepting queue" />
+            <Switch checked={!settings.queuePaused} onChange={(v) => (locked ? toast.error('Enter the counter PIN first.') : togglePause(!v))} label="Accepting queue" />
           </div>
         </div>
       </div>
@@ -210,7 +245,7 @@ function Dashboard() {
           </div>
         ) : (
           <div className="list">
-            {live.map((b) => <Row key={b.id} b={b} onAction={act} busy={busy} />)}
+            {live.map((b) => <Row key={b.id} b={b} onAction={act} busy={busy} locked={locked} />)}
           </div>
         )}
       </section>
